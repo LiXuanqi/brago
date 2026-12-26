@@ -59,6 +59,8 @@ pub struct Entry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub sources: Vec<Uuid>,
+    #[serde(default)]
+    pub evidence: Vec<crate::evidence::Evidence>,
     pub status: Status,
     #[serde(default)]
     pub highlight: bool,
