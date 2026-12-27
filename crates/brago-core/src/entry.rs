@@ -1,6 +1,7 @@
 //! Persisted records. These types are not untrusted create requests.
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,11 +35,18 @@ pub enum Status {
     Dismissed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Actor {
     Human,
     Agent { name: String },
+}
+
+/// Digests only. Keys are scoped by caller and operation, never raw request IDs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestRecord {
+    pub digest: String,
+    pub evidence_id: Option<Uuid>,
 }
 
 /// The Markdown body maps to content. Only metadata goes in frontmatter.
@@ -46,6 +54,8 @@ pub enum Actor {
 pub struct Entry {
     pub schema_version: u32,
     pub id: Uuid,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub request_history: BTreeMap<String, RequestRecord>,
     pub date: NaiveDate,
     pub end_date: Option<NaiveDate>,
     pub created_at: DateTime<Utc>,

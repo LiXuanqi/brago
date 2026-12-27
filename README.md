@@ -1,18 +1,95 @@
 # Brago
 
-A local-first career journal for people and coding agents.
+A local-first career journal for people and coding agents. Capture a contribution, collect evidence as work progresses, then turn confirmed records into a self-review or promotion draft. The CLI, browser app and MCP server share one Rust core. No account, API key or model is required.
 
-## Build the foundation
+## Try it
 
-Install stable Rust with rustfmt and Clippy. From the repository root run:
+Download the artifact for your system from a successful [Brago workflow run on main](https://github.com/LiXuanqi/brago/actions/workflows/check.yml?query=branch%3Amain). GitHub requires sign-in. Choose `aarch64-apple-darwin` for Apple Silicon, `x86_64-apple-darwin` for Intel Mac, `x86_64-pc-windows-msvc` for Windows or `x86_64-unknown-linux-gnu` for Linux. These are unsigned development builds retained for 14 days.
+
+Extract the ZIP, open a terminal in that folder and run the following on macOS or Linux. On Windows use `.\brago.exe` in PowerShell and skip chmod. If your system blocks an unsigned binary, build from source below.
 
 ```sh
-cargo run --locked -p brago -- --version
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+chmod +x ./brago
+./brago init "$HOME/Brago" --name work
+./brago -w work serve
 ```
 
-M0 establishes contracts. Only help and version are wired up in the binary.
-The CLI, HTTP server and MCP adapter are designed to depend on `brago-core`.
-The core must remain independent of the interface frameworks.
+Open [127.0.0.1:4820](http://127.0.0.1:4820). Keep the terminal open while using the UI. Use Ctrl+C to stop it. For subsequent sessions run only the last command. To try sample data in a clone, copy `fixtures/work` to a new folder and use `./brago -w /path/to/copy serve`.
+
+### A five-minute walkthrough
+
+In a second terminal, record one feature with two PRs. The examples assume the executable is on your PATH. Otherwise use its full path.
+
+```sh
+brago -w work --agent codex add "Added bounded retries for failed checkouts" --project payments --evidence https://example.org/pull/41 --request-id checkout-41
+brago -w work inbox
+brago -w work --agent codex evidence add ENTRY_ID --url https://example.org/pull/42 --request-id checkout-42
+```
+
+Replace `ENTRY_ID` with the UUID from the first command or its last eight hex digits. In Inbox, review the entry and each piece of evidence independently. Add a screenshot or a permitted Slack excerpt. Highlight the entry, then create a report covering today. Check the sources, edit the text and preview the Markdown before sharing. Changing a cited claim or its supporting material triggers another check.
+
+Human entries are confirmed on capture. Agent submissions start unreviewed. Several days of work can share one entry with `--date` and `--end-date`. Repeat `--project` for cross-project work. For a synthesis of existing entries, pass `--source ID` for each original. A project can start as a slug and gain a description later.
+
+```sh
+brago -w work list --since 6m --json
+brago -w work search checkout
+brago -w work report create --from 2026-01-01 --to 2026-12-31
+brago -w work export REPORT_ID > review.md
+```
+
+Use dates covering your confirmed work. Reports use offline templates and put highlights first. Export omits evidence by default. With `--include-evidence`, only eligible evidence with an explicit export policy can appear. Check prose for private details and verify metrics yourself. Brago does not fetch PRs, Slack messages or remote images.
+
+## Connect an agent
+
+Point your MCP client at the executable using stdio. For example, a Codex configuration can include the following.
+
+```toml
+[mcp_servers.brago]
+command = "/absolute/path/to/brago"
+args = ["-w", "work", "--agent", "codex", "mcp", "--access", "capture"]
+```
+
+- `capture` lets the agent submit new entries and inspect capabilities.
+- `read-only` allows scoped browsing and search.
+- `assistant` also allows adding entries and appending pending evidence. Repeat `--project SLUG` after `mcp` to restrict access.
+
+Install [skills/brago](skills/brago/SKILL.md) as a complete directory in your agent's skills folder. Ask it to record a milestone or help draft a review. Automatic capture requires opt-in. No hook is installed. Agent-visible evidence and report export use separate grants.
+
+MCP enforces these limits within its tools. A process with direct filesystem or shell access can bypass them. Use a sandbox for untrusted clients. CLI `--agent` identifies a cooperating caller. For structured input use `--json add --input json` with [this payload](skills/brago/references/capture.md) on stdin. Retry the same operation with the same request ID and payload.
+
+## Storage and privacy
+
+A workspace contains `.brago/config.toml`, Markdown in `entries/YYYY/`, optional `projects/`, `attachments/` and `reports/`. The in-memory index refreshes from files on reads. Brago processes use a workspace lock, atomic replacements and revision checks. External editors and cloud sync tools do not participate in the lock. Avoid simultaneous edits to the same file. Use `brago doctor` to inspect entry warnings.
+
+Choose an alias or path with `-w`, or set `BRAGO_WORKSPACE`. Without either, Brago looks for a workspace in the current directory or its ancestors, then uses the registered default. Use `brago workspace list` and `brago workspace use NAME`. Override the registry directory with `BRAGO_CONFIG_DIR`.
+
+The local web server exposes owner access to registered workspaces on this computer. Run it only on a trusted machine. Do not forward its port. Files and backups are plaintext. Keep them out of public repositories and shared folders. The browser accepts attachments up to 10 MiB each. The CLI accepts up to 16 MiB.
+
+```sh
+brago -w work backup private-backup.json
+brago restore private-backup.json ./restored
+brago workspace register ./restored --name restored
+```
+
+Use a new backup filename and a new or empty destination. The backup includes private records, drafts and attachments. It excludes the machine's registry and agent configuration.
+
+## Build from source
+
+Install stable Rust with rustfmt and Clippy, plus Node.js 24. From the repository root run the following.
+
+```sh
+npm ci --prefix web
+npm run build --prefix web
+cargo build --release --locked --features ui
+./target/release/brago --version
+```
+
+The binary embeds the built UI. Rebuild the web assets after changing TypeScript or CSS. A plain `cargo build --locked` supports the CLI, MCP and HTTP API without the UI.
+
+```sh
+npm test --prefix web
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --all-features --locked
+python3 tests/smoke.py target/release/brago
+```

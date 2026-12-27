@@ -1,0 +1,629 @@
+import { useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  LayoutList,
+  Inbox,
+  Star,
+  FileText,
+  Search,
+  Plus,
+  PanelLeft,
+  ChevronDown,
+  ArrowUp,
+  SlidersHorizontal,
+  Paperclip,
+  Check,
+  HardDrive,
+  ChevronRight,
+  RefreshCw,
+  X,
+  Folder,
+  Edit3,
+  Calendar,
+  Maximize2,
+  SquarePen,
+} from 'lucide-react'
+import { Context, api, type Journal } from './api'
+import {
+  clearFilters,
+  day,
+  displayDate,
+  filterRows,
+  heading,
+  pending,
+  projectList,
+  type Project,
+  type Row,
+  type State,
+} from './model'
+import { Detail, EntryForm, ProjectForm } from './entry'
+import { Reports } from './reports'
+import { Brand, Dot, Empty, Mark } from './ui'
+import './style.css'
+
+const views = { Timeline: LayoutList, Inbox, Highlights: Star, Reports: FileText }
+type Page = keyof typeof views
+function Root() {
+  const [space, setSpace] = useState('')
+  return <Workspace key={space} alias={space} switchTo={setSpace} />
+}
+
+function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) => void }) {
+  const [state, setState] = useState<State>()
+  const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [page, setPage] = useState<Page>('Timeline')
+  const [filters, setFilters] = useState(clearFilters)
+  const [filtering, setFiltering] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [mobile, setMobile] = useState(false)
+  const [detail, setDetail] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [projectEdit, setProjectEdit] = useState<{ project?: Project }>()
+  const [draft, setDraft] = useState('')
+  const [limit, setLimit] = useState(40)
+  const [project, setProject] = useState('')
+  const lock = useRef(false)
+  const search = useRef<HTMLInputElement>(null)
+  const capture = useRef<HTMLTextAreaElement>(null)
+  const request = useRef(0)
+  const message = useRef<HTMLDivElement>(null)
+  const active = useRef(alias)
+
+  async function refresh() {
+    const num = ++request.current
+    try {
+      const result = await api<State>(active.current, 'state')
+      if (request.current === num) {
+        active.current = result.workspace
+        setState(result)
+      }
+    } catch (err) {
+      if (request.current === num) setError((err as Error).message)
+    }
+  }
+  useEffect(() => {
+    void refresh()
+    function poll() {
+      if (!lock.current && !document.hidden) void refresh()
+    }
+    const timer = setInterval(poll, 15000)
+    window.addEventListener('focus', poll)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', poll)
+      request.current++
+    }
+  }, [])
+  useEffect(() => {
+    if (!error && !toast) return
+    message.current?.showPopover?.()
+    const timeout = setTimeout(
+      () => {
+        setToast('')
+        setError('')
+      },
+      error ? 8500 : 2400,
+    )
+    return () => clearTimeout(timeout)
+  }, [error, toast])
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return
+      if (e.key === 'Escape') {
+        setMobile(false)
+        setFilters(clearFilters)
+      }
+      if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))
+        return
+      if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
+        e.preventDefault()
+        search.current?.focus()
+      }
+      if (e.key === 'c' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault()
+        setEditing(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  if (!state)
+    return (
+      <div className="starting">
+        <Brand />
+        <p>{error || 'Opening workspace…'}</p>
+        {error && (
+          <button className="outline" onClick={refresh}>
+            Try again
+          </button>
+        )}
+      </div>
+    )
+  const { workspace, entries } = state
+  const projects = projectList(state)
+  const current = projects.find((p) => p.id === project)
+  const rows = filterRows(entries, page, { ...filters, project })
+  const detailRow = entries.find((r) => r.value.id === detail)
+  const tags = Array.from(new Set(entries.flatMap((r) => r.value.tags))).sort()
+  const inbox = entries.filter((r) => pending(r.value)).length
+  const title = current?.name || current?.id || page
+  const filtered = Object.values(filters).some(Boolean)
+  function go(view: Page, id = '') {
+    if (
+      page === 'Reports' &&
+      document.querySelector('.compose') &&
+      !confirm('Leave this draft? Unsaved changes will be lost.')
+    )
+      return false
+    if (project !== id && draft) {
+      if (!confirm('Change project and discard your quick entry?')) return false
+      setDraft('')
+    }
+    setPage(view)
+    setProject(id)
+    setFilters(clearFilters)
+    setFiltering(false)
+    setMobile(false)
+    setLimit(40)
+    window.scrollTo(0, 0)
+    return true
+  }
+  const run: Journal['run'] = async (work, notice) => {
+    if (lock.current) return
+    setBusy(true)
+    lock.current = true
+    setError('')
+    setToast('')
+    try {
+      await work()
+      if (notice) setToast(notice)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      await refresh()
+      lock.current = false
+      setBusy(false)
+    }
+  }
+  const update: Journal['update'] = async (row, action, params = {}) => {
+    await api(workspace, 'entries/' + encodeURIComponent(row.value.id), {
+      revision: row.revision,
+      action,
+      ...params,
+    })
+  }
+  function add() {
+    if (!draft.trim()) return
+    void run(async () => {
+      await api(workspace, 'entries', { content: draft, projects: project ? [project] : [] })
+      setDraft('')
+      setFilters(clearFilters)
+    }, 'Entry saved')
+  }
+  function block(row: Row, index: number) {
+    const e = row.value
+    const description = e.title ? e.content : e.content.split('\n').slice(1).join(' ')
+    return (
+      <div key={e.id}>
+        {rows[index - 1]?.value.date !== e.date && (
+          <div className="date-label">
+            {e.date === day() ? 'Today' : displayDate(e.date)}
+            <hr />
+          </div>
+        )}
+        <div className="entry-line">
+          <button className="entry-content" onClick={() => setDetail(e.id)}>
+            <span className="mark">
+              <Mark e={e} />
+            </span>
+            <span className="entry-text">
+              <strong>{heading(e)}</strong>
+              {description && <span className="excerpt">{description}</span>}
+              <span className="meta">
+                {pending(e) && (
+                  <span className="pending">
+                    {e.status === 'unreviewed' ? 'Needs review' : 'Evidence to review'}
+                  </span>
+                )}
+                {e.status === 'dismissed' && <span>Dismissed</span>}
+                {e.projects.map((id) => (
+                  <span key={id}>
+                    <Dot id={id} />
+                    {projects.find((p) => p.id === id)?.name || id}
+                  </span>
+                ))}
+                {e.tags.map((t) => (
+                  <span key={t}>#{t}</span>
+                ))}
+                {e.evidence.length > 0 && (
+                  <span>
+                    <Paperclip size={13} />
+                    {e.evidence.length}
+                  </span>
+                )}
+                <span>{e.created_by.name || 'You'}</span>
+              </span>
+            </span>
+          </button>
+          {e.status === 'confirmed' ? (
+            <button
+              disabled={busy}
+              className="icon fade"
+              title={e.highlight ? 'Remove highlight' : 'Highlight'}
+              onClick={() =>
+                run(() => update(row, e.highlight ? 'unhighlight' : 'highlight'), 'Entry updated')
+              }
+            >
+              <Star />
+            </button>
+          ) : (
+            <button
+              disabled={busy}
+              className="outline"
+              onClick={() => run(() => update(row, 'confirm'), 'Entry confirmed')}
+            >
+              <Check />
+              Confirm
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <Context.Provider value={{ state, run, update, busy, open: setDetail }}>
+      {mobile && (
+        <button aria-label="Close sidebar" className="shade" onClick={() => setMobile(false)} />
+      )}
+      <aside className={mobile ? 'visible' : ''}>
+        <Brand />
+        <label className="workspace">
+          <span className="tile">{workspace[0]?.toUpperCase()}</span>
+          {workspace}
+          <ChevronDown className="push" />
+          <select
+            aria-label="Switch workspace"
+            value={workspace}
+            onChange={(e) => {
+              if (
+                (draft || document.querySelector('.compose')) &&
+                !confirm('Switch workspace and discard unsaved changes?')
+              )
+                return
+              switchTo(e.target.value)
+            }}
+          >
+            {Array.from(new Set([workspace, ...state.workspaces])).map((w) => (
+              <option key={w}>{w}</option>
+            ))}
+          </select>
+        </label>
+        <nav>
+          {(Object.keys(views) as Page[]).map((v) => {
+            const Icon = views[v]
+            return (
+              <button className={page === v && !project ? 'selected' : ''} key={v} onClick={() => go(v)}>
+                <Icon />
+                {v}
+                {v === 'Inbox' && inbox > 0 && <span className="badge push">{inbox}</span>}
+              </button>
+            )
+          })}
+        </nav>
+        <div className="side-title">
+          Projects
+          <button className="icon push" title="New project" onClick={() => setProjectEdit({})}>
+            <Plus />
+          </button>
+        </div>
+        <nav className="projects">
+          {projects.map((p) => (
+            <button
+              key={p.id}
+              title={p.name || p.id}
+              className={project === p.id ? 'selected' : ''}
+              onClick={() => go('Timeline', p.id)}
+            >
+              <Dot id={p.id} />
+              <span>{p.name || p.id}</span>
+            </button>
+          ))}
+          {!projects.length && (
+            <button className="muted" onClick={() => setProjectEdit({})}>
+              <Folder />
+              Add a project
+            </button>
+          )}
+        </nav>
+        <div className="disk">
+          <HardDrive size={16} />
+          Local workspace
+          <button title="Refresh workspace" className="icon push" onClick={refresh}>
+            <RefreshCw size={14} />
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <button className="icon mobile" aria-label="Open menu" onClick={() => setMobile(true)}>
+            <PanelLeft />
+          </button>
+          <div className="crumb">
+            {workspace}
+            <ChevronRight size={14} />
+            <b>{title}</b>
+          </div>
+          <div className="search push">
+            <Search />
+            <input
+              ref={search}
+              placeholder="Search entries"
+              value={filters.query}
+              onChange={(e) => {
+                if (page === 'Reports' && !go('Timeline')) return
+                setFilters({ ...filters, query: e.target.value })
+              }}
+            />
+            {filters.query ? (
+              <button
+                className="icon"
+                aria-label="Clear search"
+                onClick={() => setFilters({ ...filters, query: '' })}
+              >
+                <X />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </div>
+          <button className="primary" onClick={() => setEditing(true)}>
+            <Plus />
+            New entry
+          </button>
+        </header>
+        {state.warnings?.length > 0 && (
+          <details className="warning">
+            <summary>Workspace warnings · {state.warnings.length}</summary>
+            {state.warnings.map((w, i) => (
+              <p key={i}>{w}</p>
+            ))}
+          </details>
+        )}
+        {page === 'Reports' ? (
+          <Reports />
+        ) : (
+          <div className="canvas">
+            <div className="actions section-heading">
+              <h1>{title}</h1>
+              {current && (
+                <button
+                  className="icon"
+                  title="Edit project"
+                  onClick={() => setProjectEdit({ project: current })}
+                >
+                  <Edit3 />
+                </button>
+              )}
+              <button
+                className={'outline push ' + (filtering ? 'selected' : '')}
+                onClick={() => setFiltering(!filtering)}
+              >
+                <SlidersHorizontal />
+                Filters
+              </button>
+              {filtered && <button onClick={() => setFilters(clearFilters)}>Reset</button>}
+            </div>
+            {current?.content && <p className="description">{current.content}</p>}
+            {page === 'Inbox' && (
+              <p className="description">
+                Review suggestions and new evidence when you’re ready. Your other entries can wait.
+              </p>
+            )}
+            {page === 'Highlights' && (
+              <p className="description">Your selected accomplishments, ready for a review.</p>
+            )}
+            {filtering && (
+              <div className="filters panel">
+                <label>
+                  From
+                  <input
+                    type="date"
+                    value={filters.from}
+                    onChange={(e) => setFilters({ ...filters, from: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Through
+                  <input
+                    type="date"
+                    value={filters.to}
+                    onChange={(e) => setFilters({ ...filters, to: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Tag
+                  <select
+                    value={filters.tag}
+                    onChange={(e) => setFilters({ ...filters, tag: e.target.value })}
+                  >
+                    <option value="">All tags</option>
+                    {tags.map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                  </select>
+                </label>
+                {page === 'Timeline' && (
+                  <label>
+                    Status
+                    <select
+                      value={filters.status}
+                      onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+                    >
+                      <option value="">Active</option>
+                      <option value="confirmed">Confirmed</option>
+                      <option value="unreviewed">Unreviewed</option>
+                      <option value="dismissed">Dismissed</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
+            {page === 'Timeline' && !filtered && (
+              <div className="capture">
+                <textarea
+                  disabled={busy}
+                  rows={2}
+                  value={draft}
+                  ref={capture}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') add()
+                  }}
+                  placeholder="What did you accomplish today?"
+                />
+                <div className="actions">
+                  <span className="meta">
+                    <Calendar />
+                    Today
+                  </span>
+                  <button onClick={() => setEditing(true)}>
+                    <Maximize2 size={14} />
+                    Details
+                  </button>
+                  <button
+                    disabled={busy || !draft.trim()}
+                    className="primary push"
+                    title="Save entry (⌘ or Ctrl + Enter)"
+                    onClick={add}
+                  >
+                    Save
+                    <ArrowUp />
+                  </button>
+                </div>
+              </div>
+            )}
+            {page === 'Timeline' && !filtered && (
+              <Overview
+                rows={rows}
+                filter={(date) => setFilters({ ...filters, from: date, to: date })}
+              />
+            )}
+            {rows.slice(0, limit).map(block)}
+            {rows.length > limit && (
+              <button className="outline" onClick={() => setLimit(limit + 40)}>
+                Load more
+              </button>
+            )}
+            {!rows.length && (
+              <Empty
+                title={
+                  filtered
+                    ? 'No matching entries'
+                    : page === 'Inbox'
+                      ? 'Nothing waiting for review'
+                      : page === 'Highlights'
+                        ? 'No highlights yet'
+                        : 'Your first entry starts here'
+                }
+              >
+                <p>
+                  {filtered
+                    ? 'Change your search or filters.'
+                    : page === 'Highlights'
+                      ? 'Star a confirmed entry to collect it here.'
+                      : page === 'Inbox'
+                        ? 'When an agent suggests work, it will appear here.'
+                        : 'Write a line about your work. Add links, screenshots or feedback whenever you’re ready.'}
+                </p>
+                {page === 'Timeline' && !filtered && (
+                  <button className="outline" onClick={() => capture.current?.focus()}>
+                    <SquarePen />
+                    Write an entry
+                  </button>
+                )}
+              </Empty>
+            )}
+          </div>
+        )}
+      </main>
+      {editing && (
+        <EntryForm
+          seed={draft}
+          onCreated={() => setDraft('')}
+          project={project}
+          close={() => setEditing(false)}
+        />
+      )}
+      {projectEdit && (
+        <ProjectForm project={projectEdit.project} close={() => setProjectEdit(undefined)} />
+      )}
+      {detailRow && <Detail key={detailRow.value.id} row={detailRow} close={() => setDetail('')} />}
+      {(error || toast) && (
+        <div
+          role="status"
+          popover="manual"
+          ref={message}
+          className={'toast ' + (error ? 'failure' : '')}
+        >
+          {error || toast}
+        </div>
+      )}
+    </Context.Provider>
+  )
+}
+
+function Overview({ rows, filter }: { rows: Row[]; filter: (date: string) => void }) {
+  const [expanded, setExpanded] = useState(true)
+  if (!rows.length) return null
+  const highlights = rows.filter((r) => r.value.status === 'confirmed' && r.value.highlight).length
+  const counts = new Map<string, number>()
+  const today = new Date()
+  rows.forEach(({ value: e }) => counts.set(e.date, 1 + (counts.get(e.date) || 0)))
+  return (
+    <div className="overview">
+      <button
+        className="overview-summary"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <b>{rows.length}</b> {rows.length === 1 ? 'entry' : 'entries'}{' '}
+        <Star size={14} className="star" fill="currentColor" />
+        <b>{highlights}</b> {highlights === 1 ? 'highlight' : 'highlights'}
+        <ChevronDown size={14} className="push" />
+      </button>
+      {expanded && (
+        <div className="heat">
+          <span>Last 12 weeks</span>
+          <div className="cells">
+            {Array.from({ length: 84 }, (_, i) => {
+              const d = new Date(today)
+              d.setDate(d.getDate() - 83 + i)
+              const date = day(d),
+                n = counts.get(date) || 0
+              return (
+                <button
+                  key={date}
+                  title={displayDate(date) + ' · ' + n + ' entries'}
+                  aria-label={date}
+                  disabled={!n}
+                  className={'n' + Math.min(4, n)}
+                  onClick={() => filter(date)}
+                />
+              )
+            })}
+          </div>
+          <div className="key">
+            Less
+            <i />
+            <i />
+            <i />
+            <i />
+            More
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<Root />)

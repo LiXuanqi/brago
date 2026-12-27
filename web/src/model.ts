@@ -1,0 +1,154 @@
+export type Status = 'confirmed' | 'unreviewed' | 'dismissed'
+export type Evidence = {
+  id: string
+  kind: 'link' | 'text' | 'image' | 'file'
+  title?: string
+  note?: string
+  excerpt?: string
+  provider?: string
+  path?: string
+  url?: string
+  date?: string
+  status: Status
+  access: 'agent_allowed' | 'private'
+  export: 'reference_only' | 'link' | 'embed'
+  supports: string[]
+}
+export type Entry = {
+  id: string
+  date: string
+  end_date?: string
+  created_at: string
+  title?: string
+  content: string
+  created_by: { type: 'human' | 'agent'; name?: string }
+  status: Status
+  highlight: boolean
+  projects: string[]
+  tags: string[]
+  evidence: Evidence[]
+  sources: string[]
+}
+export type Versioned<T> = { revision: string; value: T }
+export type Row = Versioned<Entry>
+export type Report = {
+  id: string
+  version: number
+  title: string
+  purpose: 'self_review' | 'promotion_packet'
+  from: string
+  to: string
+  content: string
+  citations: { id: string; entry_id: string; evidence_id?: string }[]
+}
+export type Project = {
+  id: string
+  name?: string
+  content: string
+  repositories: string[]
+  tags: string[]
+  status?: string
+}
+export type State = {
+  workspace: string
+  workspaces: string[]
+  entries: Row[]
+  projects: Project[]
+  project_revisions: Record<string, string>
+  reports: Versioned<Report>[]
+  warnings: string[]
+}
+
+export function day(d = new Date()) {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+export const displayDate = (d: string) =>
+  new Date(d + 'T12:00:00').toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+export const heading = (entry: Entry) => entry.title || entry.content.trim().split('\n')[0] || 'Untitled'
+export const split = (s: string) =>
+  Array.from(
+    new Set(
+      s
+        .split(',')
+        .map((i) => i.trim())
+        .filter(Boolean),
+    ),
+  )
+export const overlaps = (e: Entry, from: string, to: string) =>
+  (!from || (e.end_date || e.date) >= from) && (!to || e.date <= to)
+export const pending = (e: Entry) =>
+  e.status !== 'dismissed' &&
+  (e.status === 'unreviewed' || e.evidence.some((v) => v.status === 'unreviewed'))
+export const safeURL = (url?: string) => (url && /^https?:\/\//i.test(url) ? url : undefined)
+export const toggle = (ids: string[], id: string) =>
+  ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id]
+export function projectList(state: State) {
+  const projects = new Map(state.projects.map((p) => [p.id, p]))
+  for (const { value: e } of state.entries)
+    for (const id of e.projects) {
+      if (!projects.has(id)) projects.set(id, { id, content: '', repositories: [], tags: [] })
+    }
+  return [...projects.values()].sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export type Filters = {
+  query: string
+  project: string
+  tag: string
+  from: string
+  to: string
+  status: string
+}
+export const clearFilters: Filters = { query: '', project: '', tag: '', from: '', to: '', status: '' }
+export function filterRows(rows: Row[], page: string, f: Filters) {
+  const q = f.query.trim().toLowerCase()
+  return rows
+    .filter(({ value: e }) => {
+      if (page === 'Inbox' && !pending(e)) return false
+      if (page === 'Highlights' && !(e.highlight && e.status === 'confirmed')) return false
+      if (f.status ? e.status !== f.status : e.status === 'dismissed') return false
+      if (f.tag && !e.tags.includes(f.tag)) return false
+      if (f.project && !e.projects.includes(f.project)) return false
+      if (!overlaps(e, f.from, f.to)) return false
+      return (
+        !q ||
+        [
+          e.title,
+          e.content,
+          ...e.projects,
+          ...e.tags,
+          e.created_by.name,
+          ...e.evidence.map((v) => v.title),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      )
+    })
+    .sort(
+      (a, b) =>
+        b.value.date.localeCompare(a.value.date) || b.value.created_at.localeCompare(a.value.created_at),
+    )
+}
+
+// Keep raw IDs in the stored report. The editor uses short, stable markers.
+export function editorText(report: Report) {
+  const markers = new Map(report.citations.map((c, i) => [c.id, i + 1]))
+  return report.content.replace(/\[\^([a-f\d-]{36})\]/gi, (match, id) =>
+    markers.has(id) ? '[^' + markers.get(id) + ']' : match,
+  )
+}
+export function rawText(report: Report, text: string) {
+  return text.replace(/\[\^(\d+)\]/g, (match, n) => {
+    const c = report.citations[Number(n) - 1]
+    return c ? '[^' + c.id + ']' : match
+  })
+}

@@ -3,3 +3,19 @@ name = "brago"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+
+[dependencies]
+brago-core = { path = "../brago-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+uuid = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+brago-server = { path = "../brago-server" }
+brago-mcp = { path = "../brago-mcp" }
+clap = { version = "4", features = ["derive","env"] }
+tempfile = "3"
+toml = "0.9"
+
+[features]
+ui = ["brago-server/ui"]

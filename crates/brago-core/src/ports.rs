@@ -97,6 +97,19 @@ pub trait Store {
     fn projects(&self) -> Result<Vec<Project>, Error>;
     fn load(&self, id: Uuid) -> Result<Versioned<Entry>, Error>;
     fn insert(&self, entry: &Entry) -> Result<(), Error>;
+    /// Return the original record on retry. Concurrent stores override this
+    /// with a single check-and-insert transaction under the workspace lock.
+    fn insert_once(&self, entry: &Entry, request_key: &str) -> Result<Option<Entry>, Error> {
+        if let Some(previous) = self
+            .entries()?
+            .into_iter()
+            .find(|row| row.value.request_history.contains_key(request_key))
+        {
+            return Ok(Some(previous.value));
+        }
+        self.insert(entry)?;
+        Ok(None)
+    }
     fn replace(&self, entry: &Entry, expected: &str) -> Result<(), Error>;
     fn attachment(&self, relative_path: &str) -> Result<Vec<u8>, Error>;
 }
