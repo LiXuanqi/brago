@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 struct Brago<S> {
     service: Arc<Service<S>>,
     workspace: String,
+    mode: String,
 }
 
 impl<S: Store + Send + Sync + 'static> ServerHandler for Brago<S> {
@@ -33,11 +34,12 @@ impl<S: Store + Send + Sync + 'static> ServerHandler for Brago<S> {
     ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult::with_all_items(tools::catalog(
             self.service.profile(),
+            &self.mode,
         )))
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        tools::catalog(self.service.profile())
+        tools::catalog(self.service.profile(), &self.mode)
             .into_iter()
             .find(|tool| tool.name == name)
     }
@@ -55,10 +57,12 @@ impl<S: Store + Send + Sync + 'static> ServerHandler for Brago<S> {
         }
         let journal = Arc::clone(&self.service);
         let workspace = self.workspace.clone();
+        let mode = self.mode.clone();
         let value = tokio::task::spawn_blocking(move || {
             tools::invoke(
                 &journal,
                 &workspace,
+                &mode,
                 &req.name,
                 Value::Object(req.arguments.unwrap_or_default()),
             )
@@ -79,13 +83,20 @@ impl<S: Store + Send + Sync + 'static> ServerHandler for Brago<S> {
 pub async fn serve<S: Store + Send + Sync + 'static>(
     service: Service<S>,
     name: String,
+    mode: String,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if service.is_owner() {
         return Err("MCP requires an agent principal".into());
     }
+    let service = if mode == "smart" {
+        service.smart_capture()
+    } else {
+        service
+    };
     Brago {
         service: Arc::new(service),
         workspace: name,
+        mode,
     }
     .serve(rmcp::transport::stdio())
     .await?
@@ -147,6 +158,7 @@ mod tests {
             let server = Brago {
                 service: Arc::new(service),
                 workspace: "Work".into(),
+                mode: "manual".into(),
             };
             let (server_io, client_io) = tokio::io::duplex(32 * 1024);
             let task = tokio::spawn(async move {

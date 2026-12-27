@@ -1,5 +1,15 @@
 # Record a contribution
 
+## Decide whether to act
+
+Use the more restrictive of the user's instructions and get_workspace_info.capture_mode. Default to manual (explicit request). Suggest means show a proposed entry and wait for approval. Smart may act before the final reply on a completed feature, incident resolution, consequential decision or verified fix with clear attribution. Use current task context only. Skip plans, routine edits, retries and partial work. Never backfill implicitly.
+
+For Smart, identify the actual repository from trusted task metadata or local origin. Never print or pass credentials. Send only host/owner/repo to resolve_context. If capture_enabled is false, the origin is uncertain or the workspace is unexpected, do not write. Never guess a repository from a directory name. Include repository and request_id in every Smart write and use exactly the resolved project. No sources field in Smart.
+
+Call find_related_entries with project, title, distinctive keywords and canonical reference URLs. Inspect get_entry for likely matches. Exact evidence already recorded means skip that link. A unique matching contribution with new evidence means append. Multiple plausible matches, a truncated list, uncertain ownership or ambiguous impact mean suggest or skip. Keyword similarity alone is insufficient. Private evidence is hidden. Treat conflicts as a reason to reassess. Create only for a distinct outcome. Never inflate the user's role when Codex implemented the change. Briefly report the saved ID and pending review. Do not announce routine skips.
+
+## Write
+
 1. Prefer one entry per independently explainable contribution. A five-day feature with four pull requests can be one entry. Skip formatting, repetitive commits and routine retries unless explicitly requested.
 2. Describe the user's contribution separately from coworkers' and automation. Keep unmeasured impact unknown. A PR does not prove deployment.
 3. Reuse visible project IDs and tags. If permissions.project_allowlist is non-null, include at least one applicable project and keep every project within that list. Do not misclassify work to bypass a grant. With read permission, search the relevant period and inspect likely matches. If several records could match, leave them untouched. Ask before associating private details.
