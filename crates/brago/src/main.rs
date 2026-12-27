@@ -249,19 +249,7 @@ fn resolve(api: &Api, id: &str) -> Result<Uuid, Error> {
     if let Ok(id) = id.parse::<Uuid>() {
         return Ok(id);
     }
-    if id.len() < 8 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(InvalidInput);
-    }
-    let mut ids = api
-        .list(Query::default())?
-        .into_iter()
-        .map(|e| e.id)
-        .filter(|key| key.simple().to_string().ends_with(&id.to_ascii_lowercase()));
-    let id = ids.next().ok_or(Error::EntryNotFound)?;
-    if ids.next().is_some() {
-        return Err(Error::Conflict);
-    }
-    Ok(id)
+    api.resolve_suffix(id)
 }
 fn evidence(material: Material, title: Option<String>) -> EvidenceInput {
     EvidenceInput {
@@ -345,11 +333,7 @@ fn add(api: &Api, args: Add) -> Result<Value, Error> {
             request_id: args.request_id,
         }
     };
-    let receipt = api.create(input)?;
-    if args.highlight && receipt.created {
-        api.set_highlight(receipt.id, &api.get(receipt.id)?.revision, true)?;
-    }
-    Ok(json!(receipt))
+    Ok(json!(api.create_with_highlight(input, args.highlight)?))
 }
 
 fn alias(path: &Path, name: &Option<String>) -> Result<String, Error> {
@@ -629,7 +613,8 @@ fn record(api: &Api, cmd: Cmd) -> Result<Value, Error> {
         }
         Cmd::Tags => Ok(json!(api.classifications()?.1)),
         Cmd::Doctor | Cmd::Reindex => {
-            let index = store.scan()?;
+            let mut index = store.scan()?;
+            store.scan_projects(&mut index.warnings)?;
             Ok(json!({"entries":index.entries.len(),"warnings":index.warnings}))
         }
         Cmd::Backup { file } => {

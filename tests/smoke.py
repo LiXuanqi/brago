@@ -48,7 +48,7 @@ def capture():
         assert not result.get("isError"), result
 
 
-def verify():
+def verify(workspace):
     with start("serve", "--port", "0") as proc:
         address = proc.stderr.readline().strip().split("http://")[-1]
         assert address.startswith("127.0.0.1:"), address
@@ -82,8 +82,64 @@ def verify():
         result = subprocess.check_output([binary, "-w", "work", "list", "--json"])
         assert json.loads(result)["data"][0]["status"] == "confirmed"
 
+        def post(route, body, status=200):
+            return json.loads(request("/api/v1/" + route + "?workspace=work", status,
+                                      body, **{"X-Brago": "1"}))
+
+        # A malformed optional project must not hide valid entries or projects.
+        projects = workspace / "projects"
+        projects.mkdir(exist_ok=True)
+        (projects / "draft.md").write_text("# unfinished")
+        (projects / "bad.md").write_text("---\nid: different\n---\n")
+        (projects / "valid.md").write_text("---\nid: valid\n---\n")
+        data = json.loads(request(state))
+        assert len(data["entries"]) == 1
+        assert [p["id"] for p in data["projects"]] == ["valid"]
+        assert list(data["project_revisions"]) == ["valid"]
+        for cmd in ("doctor", "reindex"):
+            result = subprocess.check_output([binary, "-w", "work", cmd, "--json"])
+            warnings = json.loads(result)["data"]["warnings"]
+            for name in ("bad.md", "draft.md"):
+                assert any(name in w for w in warnings)
+                assert any(name in w for w in data["warnings"])
+        post("projects", {"id": "draft", "content": "replacement"}, 412)
+        assert (projects / "draft.md").read_text() == "# unfinished"
+
+        # A retried create must leave later curation intact.
+        create = {"content": "Launch", "highlight": True, "request_id": "launch-1"}
+        receipt = post("entries", create)
+        def created_entry():
+            return next(r for r in json.loads(request(state))["entries"]
+                        if r["value"]["id"] == receipt["id"])
+        original = created_entry()
+        assert original["value"]["highlight"]
+        post("entries/" + receipt["id"], {"action": "unhighlight",
+                                          "revision": original["revision"]})
+        assert not post("entries", create)["created"]
+        assert not created_entry()["value"]["highlight"]
+        post("entries", dict(create, highlight=False), 412)
+
+        # The source can change in a different process after a person saw it.
+        date = original["value"]["date"]
+        report = post("reports/generate", {"from": date, "to": date,
+                                           "entry_ids": [receipt["id"]]})
+        report["content"] = "Reviewed " + report["content"]
+        checked = post("reports/check", {"report": report})
+        assert checked["issues"] and checked["review_token"]
+        assert checked["entry_revisions"][receipt["id"]] == created_entry()["revision"]
+        approval = {"report": report, "review_token": checked["review_token"]}
+        source = next(p for p in (workspace / "entries").rglob("*.md")
+                      if receipt["id"] in p.read_text())
+        source.write_text(source.read_text().replace("Launch", "Delayed launch"))
+        post("reports/review", approval, 412)
+        post("reports/review", {"report": report}, 412)
+        fresh = post("reports/check", {"report": report})
+        approval["review_token"] = fresh["review_token"]
+        accepted = post("reports/review", approval)
+        assert not post("reports/check", {"report": accepted})["issues"]
+
 
 with tempfile.TemporaryDirectory() as root:
     os.environ["BRAGO_CONFIG_DIR"] = str(Path(root) / "config")
     subprocess.run([binary, "init", Path(root) / "work"], check=True)
-    verify()
+    verify(Path(root) / "work")

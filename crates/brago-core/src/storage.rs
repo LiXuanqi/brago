@@ -1,10 +1,12 @@
 //! Workspace-local durable storage. The in-memory cache is always disposable.
+mod frontmatter;
 use crate::{
     entry::{Entry, Project, WorkspaceConfig},
     ports::{Error, Store, Versioned},
 };
 use Error::{Conflict, Internal, InvalidInput, PermissionDenied, WorkspaceNotFound};
 use chrono::{Datelike, Utc};
+pub(crate) use frontmatter::rewrite;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_yaml_ng::Value;
 use std::{
@@ -37,13 +39,9 @@ pub fn decode<T: DeserializeOwned>(raw: &str) -> Result<T, Error> {
 }
 
 pub fn encode<T: Serialize>(v: &T) -> Result<String, Error> {
-    let mut value = serde_yaml_ng::to_value(v).map_err(|_| InvalidInput)?;
-    let map = value.as_mapping_mut().ok_or(InvalidInput)?;
-    let Value::String(content) = map.remove("content").ok_or(InvalidInput)? else {
-        return Err(InvalidInput);
-    };
+    let (mut map, content) = frontmatter::fields(v)?;
     map.retain(|_, v| !v.is_null());
-    let yaml = serde_yaml_ng::to_string(map).map_err(|_| Internal)?;
+    let yaml = serde_yaml_ng::to_string(&map).map_err(|_| Internal)?;
     Ok(format!("---\n{yaml}---\n{content}\n"))
 }
 
@@ -131,6 +129,14 @@ pub struct LocalStore {
 pub struct Index {
     pub entries: BTreeMap<Uuid, (PathBuf, Versioned<Entry>)>,
     pub warnings: Vec<String>,
+}
+
+fn valid_project(p: &Project) -> bool {
+    !p.id.is_empty()
+        && p.id
+            .chars()
+            .all(|c| c.is_alphanumeric() || "-_".contains(c))
+        && p.start_date.zip(p.end_date).is_none_or(|(a, b)| a <= b)
 }
 
 impl LocalStore {
@@ -252,37 +258,51 @@ impl LocalStore {
         fs::read_to_string(path).map_err(|_| Internal)
     }
     pub fn project_docs(&self) -> Result<Vec<Versioned<Project>>, Error> {
-        let path = child(&self.root, Path::new("projects"))?;
-        if !path.exists() {
+        self.scan_projects(&mut Vec::new())
+    }
+
+    /// Isolate invalid project documents just like invalid entries. Never
+    /// supply an edit revision for a file that we could not safely parse.
+    pub fn scan_projects(
+        &self,
+        warnings: &mut Vec<String>,
+    ) -> Result<Vec<Versioned<Project>>, Error> {
+        let dir = child(&self.root, Path::new("projects"))?;
+        if !dir.exists() {
             return Ok(vec![]);
         }
         let mut docs = vec![];
-        for item in fs::read_dir(path).map_err(|_| Internal)? {
+        for item in fs::read_dir(&dir).map_err(|_| Internal)? {
             let path = item.map_err(|_| Internal)?.path();
-            if path.is_symlink() || path.extension().is_none_or(|e| e != "md") {
+            if path.extension().is_none_or(|e| e != "md") {
                 continue;
             }
-            let text = fs::read_to_string(&path).map_err(|_| Internal)?;
-            let value: Project = decode(&text)?;
-            if path.file_stem().and_then(|s| s.to_str()) != Some(&value.id) {
-                return Err(InvalidInput);
+            let doc = (!path.is_symlink() && path.is_file())
+                .then(|| fs::read_to_string(&path).ok())
+                .flatten()
+                .and_then(|text| {
+                    let value: Project = decode(&text).ok()?;
+                    (path.file_stem()?.to_str()? == value.id && valid_project(&value)).then(|| {
+                        Versioned {
+                            revision: hash(text.as_bytes()),
+                            value,
+                        }
+                    })
+                });
+            if let Some(doc) = doc {
+                docs.push(doc);
+            } else {
+                warnings.push(format!(
+                    "Invalid or unreadable project: {}",
+                    path.strip_prefix(&self.root).unwrap_or(&path).display()
+                ));
             }
-            docs.push(Versioned {
-                revision: hash(text.as_bytes()),
-                value,
-            });
         }
         docs.sort_by(|a, b| a.value.id.cmp(&b.value.id));
         Ok(docs)
     }
     pub fn save_project(&self, p: &Project, expected: Option<&str>) -> Result<(), Error> {
-        if p.id.is_empty()
-            || !p
-                .id
-                .chars()
-                .all(|c| c.is_alphanumeric() || "-_".contains(c))
-            || p.start_date.zip(p.end_date).is_some_and(|(a, b)| a > b)
-        {
+        if !valid_project(p) {
             return Err(InvalidInput);
         }
         let _guard = self.lock()?;
@@ -290,12 +310,16 @@ impl LocalStore {
         if path.is_symlink() {
             return Err(PermissionDenied);
         }
-        if let Some(old) = expected
-            && hash(&fs::read(&path).map_err(|_| Conflict)?) != old
-        {
-            return Err(Conflict);
-        }
-        atomic_write(&path, encode(p)?.as_bytes(), expected.is_some())
+        let text = if let Some(old) = expected {
+            let raw = fs::read_to_string(&path).map_err(|_| Conflict)?;
+            if hash(raw.as_bytes()) != old {
+                return Err(Conflict);
+            }
+            rewrite(&raw, p)?
+        } else {
+            encode(p)?
+        };
+        atomic_write(&path, text.as_bytes(), expected.is_some())
     }
     pub fn import_file(&self, filename: &str, bytes: &[u8]) -> Result<String, Error> {
         if bytes.is_empty() || bytes.len() > 16 * 1024 * 1024 {
@@ -398,7 +422,11 @@ impl Store for LocalStore {
                     .map(|(_, row)| row.value.sources.as_slice())
             })?;
         }
-        atomic_write(path, encode(e)?.as_bytes(), true)
+        let raw = fs::read_to_string(path).map_err(|_| Conflict)?;
+        if hash(raw.as_bytes()) != expected {
+            return Err(Conflict);
+        }
+        atomic_write(path, rewrite(&raw, e)?.as_bytes(), true)
     }
     fn attachment(&self, relative_path: &str) -> Result<Vec<u8>, Error> {
         let rel = Path::new(relative_path);

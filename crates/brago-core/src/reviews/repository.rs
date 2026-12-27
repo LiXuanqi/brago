@@ -2,7 +2,7 @@ use super::{digest, render, statements};
 use crate::{
     ports::{Error, Reports, Versioned},
     report::Report,
-    storage::{LocalStore, atomic_write, decode, encode},
+    storage::{LocalStore, atomic_write, decode, encode, rewrite},
 };
 use std::{fs, path::PathBuf};
 use uuid::Uuid;
@@ -82,7 +82,7 @@ impl Reports for LocalStore {
             return Err(Error::PermissionDenied);
         }
         let mut next = report.clone();
-        next.version = if let Some(expected) = expected {
+        let text = if let Some(expected) = expected {
             let prev = self.load_report(report.id)?;
             if prev.revision != expected {
                 return Err(Error::Conflict);
@@ -110,11 +110,16 @@ impl Reports for LocalStore {
             } else {
                 atomic_write(&prior, &old, false)?;
             }
-            prev.value.version.checked_add(1).ok_or(Error::Conflict)?
+            next.version = prev.value.version.checked_add(1).ok_or(Error::Conflict)?;
+            rewrite(
+                std::str::from_utf8(&old).map_err(|_| Error::InvalidInput)?,
+                &next,
+            )?
         } else {
-            1
+            next.version = 1;
+            encode(&next)?
         };
-        atomic_write(&path, encode(&next)?.as_bytes(), expected.is_some())
+        atomic_write(&path, text.as_bytes(), expected.is_some())
     }
 
     fn preview_markdown(&self, report: &Report) -> Result<String, Error> {

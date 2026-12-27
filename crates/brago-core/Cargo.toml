@@ -17,3 +17,4 @@ blake3 = "1"
 tempfile = "3"
 url = "2"
 walkdir = "2"
+yaml-edit = { version = "0.3.6", default-features = false }

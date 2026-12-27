@@ -22,6 +22,7 @@ import {
   day,
   split,
   safeURL,
+  exportPolicy,
   projectList,
   type Evidence,
   type Row,
@@ -365,15 +366,18 @@ export function EvidenceView({
   ev,
   row,
   readonly = false,
+  digest,
 }: {
   ev: Evidence
   row: Row
   readonly?: boolean
+  digest?: string
 }) {
   const { state, busy, run, update } = useJournal()
   const Icon = kinds[ev.kind]
   const url = safeURL(ev.url)
-  const path = ev.path && endpoint(state.workspace, 'attachments', { path: ev.path })
+  const path =
+    ev.path && endpoint(state.workspace, 'attachments', { path: ev.path, ...(digest && { digest }) })
   const share = (access: string, policy: string) =>
     run(
       () => update(row, 'share_evidence', { evidence_id: ev.id, access, export: policy }),
@@ -442,29 +446,29 @@ export function EvidenceView({
           <details>
             <summary>
               Sharing · {ev.access === 'private' ? 'Private' : 'Agents allowed'} ·{' '}
-              {ev.export.replace('_', ' ')}
+              {exportPolicy(ev).replace('_', ' ')}
             </summary>
             <label className="check">
               <input
                 type="checkbox"
                 disabled={busy}
                 checked={ev.access === 'agent_allowed'}
-                onChange={(e) => share(e.target.checked ? 'agent_allowed' : 'private', ev.export)}
+                onChange={(e) => share(e.target.checked ? 'agent_allowed' : 'private', exportPolicy(ev))}
               />
               Allow authorized agents to read
             </label>
             <label>
               Report export
               <select
-                value={ev.export}
+                value={exportPolicy(ev)}
                 disabled={busy}
                 onChange={(e) => share(ev.access, e.target.value)}
               >
                 <option value="reference_only">Keep source private</option>
                 {url && <option value="link">Allow source link</option>}
-                {ev.excerpt && <option value="embed">Allow excerpt</option>}
-                {ev.kind === 'image' && !ev.excerpt && /\.(png|jpe?g)$/i.test(ev.path || '') && (
-                  <option value="embed">Allow image</option>
+                {ev.excerpt && <option value="excerpt">Allow excerpt</option>}
+                {ev.kind === 'image' && /\.(png|jpe?g)$/i.test(ev.path || '') && (
+                  <option value="image">Allow full image</option>
                 )}
               </select>
             </label>

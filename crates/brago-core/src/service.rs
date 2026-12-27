@@ -297,17 +297,54 @@ impl<S: Store> Service<S> {
         }
         Ok((projects, tags))
     }
-}
 
-impl<S: Store> Journal for Service<S> {
-    fn create(&self, mut input: CreateEntry) -> Result<Receipt, Error> {
+    /// Short IDs search the same records as get(), including dismissed entries
+    /// for owners. Hidden rows must not make a visible suffix ambiguous.
+    pub fn resolve_suffix(&self, suffix: &str) -> Result<Uuid, Error> {
+        if !self.is_owner() && self.profile == Profile::Capture {
+            return Err(Error::PermissionDenied);
+        }
+        if !(8..=32).contains(&suffix.len()) || !suffix.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::InvalidInput);
+        }
+        let suffix = suffix.to_ascii_lowercase();
+        let mut matches = self
+            .store
+            .entries()?
+            .into_iter()
+            .filter(|row| self.can_read(&row.value))
+            .map(|row| row.value.id)
+            .filter(|id| id.simple().to_string().ends_with(&suffix));
+        let id = matches.next().ok_or(Error::EntryNotFound)?;
+        if matches.next().is_some() {
+            return Err(Error::Conflict);
+        }
+        Ok(id)
+    }
+
+    /// Persist the initial owner highlight and receipt in the same insertion.
+    /// Agent-facing CreateEntry deliberately has no field for curation.
+    pub fn create_with_highlight(
+        &self,
+        mut input: CreateEntry,
+        highlight: bool,
+    ) -> Result<Receipt, Error> {
+        if highlight {
+            self.ensure_owner()?;
+        }
         if !self.is_owner()
             && (self.profile == Profile::ReadOnly || !self.in_scope(&input.projects))
         {
             return Err(Error::PermissionDenied);
         }
         normalize(&mut input)?;
-        let request = self.request(input.request_id.as_deref(), None, &input)?;
+        // Keep the original digest format for ordinary requests. Never use
+        // the mutable highlight on the stored entry to infer caller intent.
+        let request = if highlight {
+            self.request(input.request_id.as_deref(), None, &(&input, highlight))?
+        } else {
+            self.request(input.request_id.as_deref(), None, &input)?
+        };
         let date = input.date.unwrap_or_else(|| Local::now().date_naive());
         if input.end_date.is_some_and(|end| end < date) {
             return Err(Error::InvalidInput);
@@ -329,7 +366,7 @@ impl<S: Store> Journal for Service<S> {
             tags: input.tags,
             sources: input.sources,
             status: self.initial_status(),
-            highlight: false,
+            highlight,
             evidence: input
                 .evidence
                 .into_iter()
@@ -368,6 +405,12 @@ impl<S: Store> Journal for Service<S> {
             status: entry.status,
             created: true,
         })
+    }
+}
+
+impl<S: Store> Journal for Service<S> {
+    fn create(&self, input: CreateEntry) -> Result<Receipt, Error> {
+        self.create_with_highlight(input, false)
     }
 
     fn get(&self, id: Uuid) -> Result<Versioned<Entry>, Error> {

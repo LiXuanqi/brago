@@ -219,27 +219,45 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
   )
 }
 
+type ReviewCheck = {
+  issues: { citation_id: string; reason: string }[]
+  entry_revisions: Record<string, string>
+  attachment_digests: Record<string, string>
+  review_token: string | null
+}
+
 function Compose({ draft, close }: { draft: Draft; close: () => void }) {
   const { state, busy, run, open } = useJournal()
   const [report, setReport] = useState(draft.report)
   const [preview, setPreview] = useState<string>()
   const [include, setInclude] = useState(false)
-  const [issues, setIssues] = useState<{ citation_id: string; reason: string }[]>([])
+  const [check, setCheck] = useState<ReviewCheck>()
+  const [retry, setRetry] = useState(0)
+  const [seen, setSeen] = useState<string[]>([])
+  const [imageError, setImageError] = useState(false)
+  const issues = check?.issues ?? []
   const [invalid, setInvalid] = useState('')
   const [dirty, setDirty] = useState(!draft.revision)
-  const [checks, setChecks] = useState(false)
   const [selected, setSelected] = useState(0)
-  const revisions = state.entries.map((r) => r.revision).join(',')
+  const entries = new Map(state.entries.map((r) => [r.value.id, r]))
+  // The source panel comes from /state, which can lag behind /reports/check.
+  const revisions = report.citations.map((c) => entries.get(c.entry_id)?.revision).join(',')
+  const stale =
+    check &&
+    Object.entries(check.entry_revisions).some(
+      ([id, revision]) => entries.get(id)?.revision !== revision,
+    )
   useEffect(() => {
     let live = true
-    setChecks(false)
+    setCheck(undefined)
+    setSeen([])
+    setImageError(false)
     const timer = setTimeout(() => {
-      api<{ issues: typeof issues }>(state.workspace, 'reports/check', { report })
+      api<ReviewCheck>(state.workspace, 'reports/check', { report })
         .then((result) => {
           if (live) {
-            setIssues(result.issues)
+            setCheck(result)
             setInvalid('')
-            setChecks(true)
           }
         })
         .catch(() => {
@@ -250,18 +268,46 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
       live = false
       clearTimeout(timer)
     }
-  }, [state.workspace, report, revisions])
+  }, [state.workspace, report, revisions, retry])
   const citation = report.citations[selected]
-  const source = state.entries.find((r) => r.value.id === citation?.entry_id)
+  const source = entries.get(citation?.entry_id)
   const evidence = source?.value.evidence.find((v) => v.id === citation.evidence_id)
   const issue = issues.find((i) => i.citation_id === citation?.id)
+  const token = !stale && check?.review_token
+  const attachment = check?.attachment_digests[citation?.id]
+  const image = evidence?.kind === 'image'
+  function markSeen(id: string) {
+    setSeen((prev) => (prev.includes(id) ? prev : [...prev, id]))
+  }
+  useEffect(() => {
+    if (token && issue && !image) markSeen(issue.citation_id)
+  }, [token, issue, image])
+  const pending = issues.filter((i) => !seen.includes(i.citation_id))
+  async function approve() {
+    if (!token || pending.length) return
+    try {
+      change(await api<Report>(state.workspace, 'reports/review', { report, review_token: token }))
+    } catch {
+      setRetry((n) => n + 1)
+      throw new Error(
+        'Could not confirm the checked versions. Review the latest sources and try again.',
+      )
+    }
+  }
   async function render() {
-    return (
-      await api<{ markdown: string }>(state.workspace, 'reports/preview', {
-        report,
-        include_evidence: include,
-      })
-    ).markdown
+    try {
+      return (
+        await api<{ markdown: string }>(state.workspace, 'reports/preview', {
+          report,
+          include_evidence: include,
+        })
+      ).markdown
+    } catch (error) {
+      // Replacing a file in place does not change the entry revision.
+      setPreview(undefined)
+      setRetry((n) => n + 1)
+      throw error
+    }
   }
   function download() {
     void run(async () => {
@@ -281,7 +327,7 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
   function change(next: Report) {
     setReport(next)
     setDirty(true)
-    setChecks(false)
+    setCheck(undefined)
   }
   return (
     <div className="canvas">
@@ -301,7 +347,7 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
         </h1>
         <button
           className="outline push"
-          disabled={busy || !checks}
+          disabled={busy || !check}
           onClick={() =>
             run(async () => {
               await api(state.workspace, 'reports/save', { report, revision: draft.revision })
@@ -314,7 +360,7 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
         </button>
         <button
           className="primary"
-          disabled={busy || !checks || !!issues.length}
+          disabled={busy || !check || stale || imageError || !!issues.length}
           onClick={() => run(async () => setPreview(await render()))}
         >
           <Download />
@@ -340,26 +386,42 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
               original material.
             </p>
           )}
-          {checks && issues.length > 0 && (
+          {check && (stale || imageError || !token) ? (
             <div className="panel">
               <p>
-                {issues.length} citations need review. Verify each statement before accepting all
-                current sources.
+                {!check.review_token
+                  ? 'Restore or confirm the missing sources before reviewing.'
+                  : 'A source changed or could not be displayed. Reload the sources to check them again.'}
               </p>
               <button
-                disabled={busy}
                 className="outline"
-                onClick={() =>
-                  run(
-                    async () =>
-                      change(await api<Report>(state.workspace, 'reports/review', { report })),
-                    'Reviewed current sources',
-                  )
-                }
+                disabled={busy}
+                onClick={() => run(async () => setRetry((n) => n + 1))}
               >
-                <BookOpenCheck />I checked all sources
+                Reload sources
               </button>
             </div>
+          ) : (
+            check &&
+            issues.length > 0 && (
+              <div className="panel">
+                <p>
+                  {pending.length
+                    ? 'Open each changed source to verify the draft. Remaining: ' +
+                      pending
+                        .map((i) => report.citations.findIndex((c) => c.id === i.citation_id) + 1)
+                        .join(', ')
+                    : 'Confirm that the current sources support the edited statements.'}
+                </p>
+                <button
+                  disabled={busy || pending.length > 0}
+                  className="outline"
+                  onClick={() => run(approve, 'Reviewed current sources')}
+                >
+                  <BookOpenCheck />I checked all sources
+                </button>
+              </div>
+            )
           )}
           <label className="check">
             <input
@@ -395,7 +457,19 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
               </button>
               <p className="prose">{source.value.content}</p>
               {evidence ? (
-                <EvidenceView readonly ev={evidence} row={source} />
+                <div
+                  key={citation.id + attachment}
+                  onLoadCapture={() => {
+                    if (image && attachment) markSeen(citation.id)
+                  }}
+                  onErrorCapture={() => {
+                    if (image && attachment) setImageError(true)
+                  }}
+                >
+                  {(!evidence.path || attachment) && (
+                    <EvidenceView readonly ev={evidence} row={source} digest={attachment} />
+                  )}
+                </div>
               ) : (
                 <p className="muted">
                   {citation.evidence_id ? 'Missing evidence' : 'Personal statement'}
