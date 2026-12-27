@@ -56,6 +56,8 @@ pub struct CreateEntry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub sources: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_refs: Vec<Uuid>,
     #[serde(default)]
     pub evidence: Vec<EvidenceInput>,
     pub request_id: Option<String>,

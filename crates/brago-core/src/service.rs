@@ -398,6 +398,7 @@ impl<S: Store> Service<S> {
             content: input.content,
             projects: input.projects,
             tags: input.tags,
+            source_refs: input.source_refs,
             sources: input.sources,
             status: self.initial_status(),
             highlight,

@@ -1,0 +1,12 @@
+{
+  "scope": {"from":"2025-01-01","to":"2025-12-31","timezone":"UTC","providers":["github","slack","linear"],"projects":["payments"],"context":"team/payments and #payments only"},
+  "sources": [
+    {"provider":"github","kind":"pull_request","url":"https://github.com/team/payments/pull/101","projects":["payments"]},
+    {"provider":"github","kind":"pull_request","url":"https://github.com/team/payments/pull/105","projects":["payments"]},
+    {"provider":"github","kind":"pull_request","url":"https://github.com/team/payments/pull/109","projects":["payments"]},
+    {"provider":"linear","kind":"issue","url":"https://linear.app/demo/issue/PAY-42/retry","projects":["payments"]},
+    {"provider":"slack","kind":"message","url":"https://example.slack.com/archives/C123/p1234567890123456","projects":["payments"]}
+  ],
+  "candidate":{"key":"pay-42","action":"create","draft":{"title":"Payment retry","content":"Designed retry controls","date":"2025-03-12","projects":["payments"],"source_refs":[],"evidence":[]}},
+  "expected":{"entries":1,"source_refs":5,"evidence":4}
+}

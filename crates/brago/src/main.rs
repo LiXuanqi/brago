@@ -279,6 +279,7 @@ fn resolve(api: &Api, id: &str) -> Result<Uuid, Error> {
 }
 fn evidence(material: Material, title: Option<String>) -> EvidenceInput {
     EvidenceInput {
+        source_ref: None,
         title,
         material,
         provider: None,
@@ -346,6 +347,7 @@ fn add(api: &Api, args: Add) -> Result<Value, Error> {
             end_date: args.end_date,
             projects: args.project,
             tags: args.tag,
+            source_refs: vec![],
             sources: args
                 .source
                 .iter()
@@ -550,6 +552,7 @@ fn record(api: &Api, cmd: Cmd) -> Result<Value, Error> {
                     title: e.title,
                     projects: e.projects,
                     tags: e.tags,
+                    source_refs: e.source_refs,
                     sources: e.sources,
                     date: Some(e.date),
                     end_date: e.end_date,

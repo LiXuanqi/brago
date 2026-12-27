@@ -75,6 +75,8 @@ pub struct Evidence {
 /// The caller supplies the material. The service owns identity and review state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvidenceInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<Uuid>,
     pub provider: Option<String>,
     pub title: Option<String>,
     pub date: Option<NaiveDate>,

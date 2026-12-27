@@ -94,7 +94,7 @@ pub fn acquire(path: &Path) -> Result<File, Error> {
     }
 }
 
-fn child(root: &Path, rel: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn child(root: &Path, rel: &Path) -> Result<PathBuf, Error> {
     let mut out = root.to_owned();
     for c in rel.components() {
         let Component::Normal(part) = c else {
@@ -108,7 +108,7 @@ fn child(root: &Path, rel: &Path) -> Result<PathBuf, Error> {
     Ok(out)
 }
 
-fn directory(root: &Path, name: &str) -> Result<PathBuf, Error> {
+pub(crate) fn directory(root: &Path, name: &str) -> Result<PathBuf, Error> {
     let path = child(root, Path::new(name))?;
     fs::create_dir_all(&path).map_err(|_| Internal)?;
     Ok(path)
