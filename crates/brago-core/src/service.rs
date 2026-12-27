@@ -24,6 +24,7 @@ pub struct Service<S> {
     actor: Actor,
     profile: Profile,
     projects: BTreeSet<String>,
+    smart_capture: bool,
 }
 
 impl<S> Service<S> {
@@ -33,7 +34,40 @@ impl<S> Service<S> {
             actor,
             profile,
             projects: BTreeSet::new(),
+            smart_capture: false,
         }
+    }
+
+    /// Reserve canonical link identities alongside request IDs for Smart Capture.
+    pub fn smart_capture(mut self) -> Self {
+        self.smart_capture = true;
+        self
+    }
+
+    fn reserve_links(&self, entry: &mut Entry, evidence: &[Evidence]) -> Result<(), Error> {
+        if !self.smart_capture {
+            return Ok(());
+        }
+        for ev in evidence {
+            if let Material::Link { url, .. } = &ev.detail.material {
+                let bytes = serde_json::to_vec(&(
+                    "smart-link",
+                    &self.actor,
+                    &entry.projects,
+                    crate::capture::reference(url),
+                ))
+                .map_err(|_| Error::Internal)?;
+                let key = blake3::hash(&bytes).to_hex().to_string();
+                let record = RequestRecord {
+                    digest: key.clone(),
+                    evidence_id: Some(ev.id),
+                };
+                if entry.request_history.insert(key, record).is_some() {
+                    return Err(Error::Conflict);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn owner(store: S) -> Self {
@@ -67,12 +101,12 @@ impl<S> Service<S> {
         self.is_owner().then_some(()).ok_or(Error::PermissionDenied)
     }
 
-    fn in_scope(&self, projects: &[String]) -> bool {
+    pub(crate) fn in_scope(&self, projects: &[String]) -> bool {
         self.projects.is_empty()
             || (!projects.is_empty() && projects.iter().all(|p| self.projects.contains(p)))
     }
 
-    fn can_read(&self, entry: &Entry) -> bool {
+    pub(crate) fn can_read(&self, entry: &Entry) -> bool {
         self.is_owner()
             || (self.profile != Profile::Capture
                 && entry.status != Status::Dismissed
@@ -375,6 +409,9 @@ impl<S: Store> Service<S> {
             request_history: Default::default(),
         };
         if let Some((key, digest)) = request {
+            let evidence = std::mem::take(&mut entry.evidence);
+            self.reserve_links(&mut entry, &evidence)?;
+            entry.evidence = evidence;
             entry.request_history.insert(
                 key.clone(),
                 RequestRecord {
@@ -532,6 +569,7 @@ impl<S: Store> Journal for Service<S> {
             return Err(Error::Conflict);
         }
         let evidence = self.evidence(input)?;
+        self.reserve_links(&mut row.value, std::slice::from_ref(&evidence))?;
         let id = evidence.id;
         if let Some((key, digest)) = request {
             row.value.request_history.insert(

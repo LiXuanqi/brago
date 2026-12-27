@@ -41,6 +41,27 @@ Use dates covering your confirmed work. Reports use offline templates and put hi
 
 ## Connect an agent
 
+### Codex Smart Capture
+
+Run from the Git repository after initializing a workspace. Keep the binary at its installed path.
+
+```sh
+brago -w work project link payments
+brago -w work setup codex --mode smart
+```
+
+The first command links the local origin to a project slug. Alternatively use `--repository github.com/team/payments`. Setup installs the embedded skill under `~/.agents/skills/brago` and manages marked blocks in Codex's config.toml and AGENTS.md under CODEX_HOME (default ~/.codex). Restart Codex. One installation selects one workspace. All modes grant assistant access to the workspace, including reads of all agent-visible entries. Use a separate workspace to isolate sensitive work.
+
+- `manual` waits for an explicit request such as `$brago record this fix`. This is the noninteractive default.
+- `suggest` proposes a milestone and asks before writing.
+- `smart` asks Codex to record clear milestones as unreviewed. The server requires a request ID and a repository matching exactly one project for writes. The client supplies the repository identity. This is a routing check, not proof of origin.
+
+Invocation and approval prompts depend on Codex following instructions. There is no hook, activity log or background process. Re-run setup to change modes or refresh the skill. Run `brago uninstall codex` to remove managed content. Existing unmanaged settings or local edits to managed content cause a conflict. Preserve those changes separately before retrying.
+
+For [historical backfill](skills/brago/references/backfill.md), ask Codex to use existing authorized connectors, e.g. `$brago backfill 2025 for team/payments and #payments. Preview January first. Wait for approval before writing.` This is a guided skill workflow. Brago keeps no connector credentials or persistent scan cursor.
+
+### Manual MCP configuration
+
 Point your MCP client at the executable using stdio. For example, a Codex configuration can include the following.
 
 ```toml

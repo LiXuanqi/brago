@@ -1,3 +1,4 @@
+mod codex;
 mod registry;
 
 use Error::{Internal, InvalidInput, PermissionDenied};
@@ -43,6 +44,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Install Brago's Codex skill, assistant MCP and capture instructions.
+    Setup {
+        #[arg(value_parser=["codex"])]
+        target: String,
+        #[arg(long,value_parser=["manual","suggest","smart"])]
+        mode: Option<String>,
+    },
+    /// Remove Brago-managed Codex settings and skill.
+    Uninstall {
+        #[arg(value_parser=["codex"])]
+        target: String,
+    },
+    #[command(subcommand)]
+    Project(ProjectCmd),
     /// Initialize a local directory and register its alias.
     Init {
         path: PathBuf,
@@ -118,6 +133,8 @@ enum Cmd {
     },
     /// Serve one explicit workspace via MCP stdio.
     Mcp {
+        #[arg(long,default_value="manual",value_parser=["manual","suggest","smart"])]
+        capture_mode: String,
         #[arg(long, value_enum, default_value = "capture")]
         access: Grant,
         #[arg(short, long)]
@@ -129,6 +146,15 @@ enum Grant {
     Capture,
     ReadOnly,
     Assistant,
+}
+#[derive(Subcommand)]
+enum ProjectCmd {
+    /// Associate a project with this Git origin or an explicit repository.
+    Link {
+        id: String,
+        #[arg(long)]
+        repository: Option<String>,
+    },
 }
 #[derive(Subcommand)]
 enum Workspace {
@@ -721,6 +747,10 @@ async fn run(cli: Cli) -> Result<(), Error> {
     {
         return Err(PermissionDenied);
     }
+    if let Cmd::Uninstall { .. } = cmd {
+        output(&codex::configure(None)?, "", cli.json);
+        return Ok(());
+    }
     let registry = Registry::read()?;
     let selector = cli.workspace.as_deref();
     if let Some(result) = workspace(&cmd, &registry, selector)? {
@@ -728,7 +758,32 @@ async fn run(cli: Cli) -> Result<(), Error> {
         return Ok(());
     }
     let (name, store) = registry.resolve(selector)?;
-    if let Cmd::Mcp { access, project } = cmd {
+    if let Cmd::Setup { mode, .. } = cmd {
+        if selector.is_none() {
+            eprintln!("Select a workspace with -w");
+            return Err(InvalidInput);
+        }
+        let mode = codex::choose(mode, cli.json)?;
+        output(
+            &codex::configure(Some((store.root(), &mode)))?,
+            &name,
+            cli.json,
+        );
+        return Ok(());
+    }
+    if let Cmd::Project(ProjectCmd::Link { id, repository }) = cmd {
+        output(&codex::link(&store, id, repository)?, &name, cli.json);
+        return Ok(());
+    }
+    if let Cmd::Mcp {
+        access,
+        project,
+        capture_mode,
+    } = cmd
+    {
+        if capture_mode == "smart" && !matches!(access, Grant::Assistant) {
+            return Err(InvalidInput);
+        }
         if selector.is_none() {
             return Err(InvalidInput);
         }
@@ -741,7 +796,9 @@ async fn run(cli: Cli) -> Result<(), Error> {
             name: cli.agent.unwrap_or_else(|| "mcp".into()),
         };
         let api = Service::new(store, agent, profile).scope(project);
-        return brago_mcp::serve(api, name).await.map_err(|_| Internal);
+        return brago_mcp::serve(api, name, capture_mode)
+            .await
+            .map_err(|_| Internal);
     }
     if let Cmd::Serve { port } = cmd {
         let mut stores: BTreeMap<_, _> = registry

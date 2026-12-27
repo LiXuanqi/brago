@@ -399,7 +399,11 @@ impl Store for LocalStore {
             if found.value.request_history.contains_key(key) {
                 return Ok(Some(found.value));
             }
-            if found.value.id == e.id {
+            if found.value.id == e.id
+                || e.request_history
+                    .keys()
+                    .any(|k| found.value.request_history.contains_key(k))
+            {
                 return Err(Conflict);
             }
         }
@@ -412,6 +416,19 @@ impl Store for LocalStore {
         let (path, old) = entries.get(&e.id).ok_or(Error::EntryNotFound)?;
         if old.revision != expected {
             return Err(Conflict);
+        }
+        // Compare new link reservations under the same lock as insertion.
+        for key in e
+            .request_history
+            .keys()
+            .filter(|k| !old.value.request_history.contains_key(*k))
+        {
+            if entries
+                .values()
+                .any(|(_, row)| row.value.request_history.contains_key(key))
+            {
+                return Err(Conflict);
+            }
         }
         // A second writer could have changed a different entry's ancestry
         // since service validation without touching the expected revision.
