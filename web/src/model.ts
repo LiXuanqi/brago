@@ -11,9 +11,15 @@ export type Evidence = {
   date?: string
   status: Status
   access: 'agent_allowed' | 'private'
-  export: 'reference_only' | 'link' | 'embed'
+  export: 'reference_only' | 'link' | 'excerpt' | 'image' | 'embed'
   supports: string[]
 }
+// Legacy image grants with captions came from the excerpt option.
+export function exportPolicy(ev: Evidence) {
+  if (ev.export !== 'embed') return ev.export
+  return ev.kind === 'image' && ev.excerpt == null ? 'image' : 'excerpt'
+}
+
 export type Entry = {
   id: string
   date: string

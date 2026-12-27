@@ -19,6 +19,9 @@ pub enum Export {
     #[default]
     ReferenceOnly,
     Link,
+    Excerpt,
+    Image,
+    /// Legacy policy. An image with a caption was offered as "Allow excerpt".
     Embed,
 }
 

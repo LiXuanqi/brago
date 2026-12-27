@@ -255,3 +255,61 @@ fn two_writers_cannot_form_a_cycle_with_individually_current_revisions() {
     );
     assert!(first.load(b).unwrap().value.sources.is_empty());
 }
+
+#[test]
+fn suffix_ambiguity_only_counts_readable_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = LocalStore::init(dir.path(), "work").unwrap();
+    let owner = Service::owner(store.clone());
+    let agent = as_agent(&store, Profile::Assistant);
+    let id = owner.create(request("Archived")).unwrap().id;
+    owner
+        .set_status(id, &owner.get(id).unwrap().revision, Status::Dismissed)
+        .unwrap();
+    let suffix = id.to_string()[28..].to_uppercase();
+    assert_eq!(owner.resolve_suffix(&suffix), Ok(id));
+    assert_eq!(agent.resolve_suffix(&suffix), Err(Error::EntryNotFound));
+    assert_eq!(
+        as_agent(&store, Profile::Capture).resolve_suffix(&suffix),
+        Err(Error::PermissionDenied)
+    );
+
+    let mut visible = store.load(id).unwrap().value;
+    visible.id = uuid::Uuid::from_u128(id.as_u128() ^ (1 << 120));
+    visible.status = Status::Confirmed;
+    store.insert(&visible).unwrap();
+    assert_eq!(owner.resolve_suffix(&suffix), Err(Error::Conflict));
+    assert_eq!(agent.resolve_suffix(&suffix), Ok(visible.id));
+}
+
+#[test]
+fn agent_cannot_create_a_highlight_even_with_write_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = LocalStore::init(dir.path(), "work").unwrap();
+    for profile in [Profile::Capture, Profile::Assistant] {
+        let agent = as_agent(&store, profile);
+        assert_eq!(
+            agent
+                .create_with_highlight(request("Release"), true)
+                .unwrap_err(),
+            Error::PermissionDenied
+        );
+    }
+    assert!(store.entries().unwrap().is_empty());
+}
+
+#[test]
+fn ordinary_create_preserves_the_original_request_history_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = LocalStore::init(dir.path(), "work").unwrap();
+    let mut input = request("Release");
+    input.request_id = Some("ordinary".into());
+    let receipt = Service::owner(store.clone()).create(input).unwrap();
+    let row = store.load(receipt.id).unwrap();
+    // Persisted by Brago 0.1.0 for add Release --project payments --request-id ordinary.
+    let key = "ecce120fe38e7f2eae8e49955801afb2aa3e69f73f8ae6c5e3ab1569e43a801f";
+    assert_eq!(
+        row.value.request_history[key].digest,
+        "8b19f7887f805821cb7c89597df2ef07163af5d01633daecc3c96481877d0700"
+    );
+}

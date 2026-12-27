@@ -9,12 +9,12 @@ pub use repository::list;
 use crate::{
     entry::{Entry, Status},
     evidence::{Evidence, Material},
-    ports::{Error, Store},
+    ports::{Error, Store, Versioned},
     report::{Citation, Purpose, Report, Snapshot},
 };
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -42,6 +42,11 @@ pub struct Issue {
 
 fn digest(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
+}
+
+/// The review panel must display the exact attachment bytes checked by the owner.
+pub fn attachment_matches(bytes: &[u8], expected: &str) -> bool {
+    digest(bytes) == expected
 }
 
 fn fingerprint<T: Serialize>(value: &T) -> Result<String, Error> {
@@ -93,8 +98,12 @@ fn snapshot(
 // operation, so N citations never trigger N full workspace scans.
 type Sources = HashMap<Uuid, Entry>;
 fn sources(store: &impl Store) -> Result<Sources, Error> {
+    index_sources(store.entries()?)
+}
+
+fn index_sources(rows: Vec<Versioned<Entry>>) -> Result<Sources, Error> {
     let mut sources = HashMap::new();
-    for row in store.entries()? {
+    for row in rows {
         let entry = row.value;
         if entry.status == Status::Confirmed && sources.insert(entry.id, entry).is_some() {
             return Err(Error::Conflict);
@@ -267,14 +276,43 @@ fn resolve<'a>(
     Ok((entry, current))
 }
 
-pub fn check(store: &impl Store, report: &Report) -> Result<Vec<Issue>, Error> {
+/// Ephemeral precondition for the report editor. Never persisted in a draft.
+#[derive(Debug, Serialize)]
+pub struct ReviewCheck {
+    pub issues: Vec<Issue>,
+    pub entry_revisions: BTreeMap<Uuid, String>,
+    pub attachment_digests: BTreeMap<Uuid, String>,
+    pub review_token: Option<String>,
+    #[serde(skip)]
+    snapshots: Vec<Snapshot>,
+}
+
+pub fn check(store: &impl Store, report: &Report) -> Result<ReviewCheck, Error> {
     let texts = statements(report)?;
-    let selected = sources(store)?;
+    let rows = store.entries()?;
+    let cited: HashSet<_> = report.citations.iter().map(|c| c.entry_id).collect();
+    let entry_revisions: BTreeMap<_, _> = rows
+        .iter()
+        .filter(|row| cited.contains(&row.value.id))
+        .map(|row| (row.value.id, row.revision.clone()))
+        .collect();
+    let selected = index_sources(rows)?;
+    let mut snapshots = Vec::new();
+    let mut attachment_digests = BTreeMap::new();
     let mut issues = Vec::new();
     for citation in &report.citations {
         let reason = match resolve(store, &selected, citation, texts[&citation.id]) {
-            Ok((_, current)) if citation.matches_review(&current) => continue,
-            Ok(_) => "Statement or source has changed. Review it again.",
+            Ok((_, current)) => {
+                if let Some(digest) = &current.attachment {
+                    attachment_digests.insert(citation.id, digest.clone());
+                }
+                let matches = citation.matches_review(&current);
+                snapshots.push(current);
+                if matches {
+                    continue;
+                }
+                "Statement or source has changed. Review it again."
+            }
             Err(_) => "Source missing, inaccessible or unconfirmed.",
         };
         issues.push(Issue {
@@ -282,20 +320,31 @@ pub fn check(store: &impl Store, report: &Report) -> Result<Vec<Issue>, Error> {
             reason: reason.to_owned(),
         });
     }
-    Ok(issues)
+    // Bind the exact draft, visible entry revisions and ordered evidence snapshots,
+    // including file contents. A missing source can never be acknowledged.
+    let review_token = if snapshots.len() == report.citations.len() {
+        Some(fingerprint(&(report, &entry_revisions, &snapshots))?)
+    } else {
+        None
+    };
+    Ok(ReviewCheck {
+        issues,
+        entry_revisions,
+        attachment_digests,
+        review_token,
+        snapshots,
+    })
 }
 
-/// Explicit owner action. Resolve the whole report before mutating any snapshot.
-pub fn review(store: &impl Store, report: &mut Report) -> Result<(), Error> {
-    let texts = statements(report)?;
-    let selected = sources(store)?;
-    let fresh = report
-        .citations
-        .iter()
-        .map(|c| resolve(store, &selected, c, texts[&c.id]).map(|(_, s)| s))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (citation, current) in report.citations.iter_mut().zip(fresh) {
-        citation.reviewed = Some(current);
+/// Apply only the snapshots that matched the owner's check. No further reads
+/// after comparison can substitute new source material during approval.
+pub fn review(store: &impl Store, report: &mut Report, expected: &str) -> Result<(), Error> {
+    let current = check(store, report)?;
+    if current.review_token.as_deref() != Some(expected) {
+        return Err(Error::Conflict);
+    }
+    for (citation, snapshot) in report.citations.iter_mut().zip(current.snapshots) {
+        citation.reviewed = Some(snapshot);
     }
     Ok(())
 }

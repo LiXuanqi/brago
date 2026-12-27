@@ -152,3 +152,66 @@ fn concurrent_pull_requests_stay_on_one_entry() {
     );
     assert_eq!(run(d, &["list"]).as_array().unwrap().len(), 1);
 }
+
+fn expect_error(dir: &Path, args: &[&str], code: &str) {
+    let out = cli(dir).args(args).output().unwrap();
+    assert!(!out.status.success(), "{args:?} unexpectedly succeeded");
+    let result: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(result["error"]["code"], code, "{args:?}");
+}
+
+#[test]
+fn dismissed_suffix_can_be_shown_and_restored_only_by_the_owner() {
+    let root = tempdir().unwrap();
+    let d = root.path();
+    run(d, &["init", "work"]);
+    let receipt = run(d, &["add", "Archived work"]);
+    let id = receipt["id"].as_str().unwrap();
+    let suffix = &id[id.len() - 8..];
+    run(d, &["dismiss", suffix]);
+    assert_eq!(run(d, &["list"]), serde_json::json!([]));
+    assert_eq!(run(d, &["show", suffix]), run(d, &["show", id]));
+    for key in [suffix, id] {
+        expect_error(d, &["--agent", "codex", "show", key], "ENTRY_NOT_FOUND");
+    }
+    run(d, &["confirm", suffix]);
+    assert_eq!(run(d, &["list"])[0]["id"], id);
+}
+
+#[test]
+fn initial_highlight_is_part_of_the_idempotent_create() {
+    let root = tempdir().unwrap();
+    let d = root.path();
+    run(d, &["init", "work"]);
+    let plain = ["add", "Release", "--request-id", "ordinary"];
+    let first = run(d, &plain);
+    expect_error(
+        d,
+        &["add", "Release", "--request-id", "ordinary", "--highlight"],
+        "CONFLICT",
+    );
+    assert_eq!(
+        run(d, &["show", first["id"].as_str().unwrap()])["highlight"],
+        false
+    );
+
+    let starred = ["add", "Release", "--request-id", "starred", "--highlight"];
+    let second = run(d, &starred);
+    let id = second["id"].as_str().unwrap();
+    let row = run(d, &["show", id]);
+    assert_eq!(row["highlight"], true);
+    assert_eq!(row["created_at"], row["updated_at"]);
+    expect_error(
+        d,
+        &["add", "Release", "--request-id", "starred"],
+        "CONFLICT",
+    );
+
+    // Replaying a create after an owner edit must leave that edit intact.
+    run(d, &["unhighlight", id]);
+    let replay = run(d, &starred);
+    assert_eq!(replay["id"], id);
+    assert_eq!(replay["created"], false);
+    assert_eq!(run(d, &["show", id])["highlight"], false);
+    assert_eq!(run(d, &["list"]).as_array().unwrap().len(), 2);
+}

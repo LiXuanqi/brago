@@ -37,7 +37,7 @@ brago -w work report create --from 2026-01-01 --to 2026-12-31
 brago -w work export REPORT_ID > review.md
 ```
 
-Use dates covering your confirmed work. Reports use offline templates and put highlights first. Export omits evidence by default. With `--include-evidence`, only eligible evidence with an explicit export policy can appear. Check prose for private details and verify metrics yourself. Brago does not fetch PRs, Slack messages or remote images.
+Use dates covering your confirmed work. Reports use offline templates and put highlights first. Export omits evidence by default. With `--include-evidence`, only eligible evidence with an explicit export policy can appear. Sharing an image excerpt and sharing the full image are separate choices. Older `embed` grants on images with a caption export only the caption. If the source changes while you are reviewing it, check the latest version before approval. Check prose for private details and verify metrics yourself. Brago does not fetch PRs, Slack messages or remote images.
 
 ## Connect an agent
 
@@ -55,11 +55,11 @@ args = ["-w", "work", "--agent", "codex", "mcp", "--access", "capture"]
 
 Install [skills/brago](skills/brago/SKILL.md) as a complete directory in your agent's skills folder. Ask it to record a milestone or help draft a review. Automatic capture requires opt-in. No hook is installed. Agent-visible evidence and report export use separate grants.
 
-MCP enforces these limits within its tools. A process with direct filesystem or shell access can bypass them. Use a sandbox for untrusted clients. CLI `--agent` identifies a cooperating caller. For structured input use `--json add --input json` with [this payload](skills/brago/references/capture.md) on stdin. Retry the same operation with the same request ID and payload.
+MCP enforces these limits within its tools. A process with direct filesystem or shell access can bypass them. Use a sandbox for untrusted clients. CLI `--agent` identifies a cooperating caller. For structured input use `--json add --input json` with [this payload](skills/brago/references/capture.md) on stdin. Retry the same operation with the same request ID and payload. Changing the initial highlight flag with a reused ID is a conflict. Older records did not store this flag in the request digest, so retrying an old highlighted creation with `--highlight` may also return a conflict. Check the original entry before submitting another request.
 
 ## Storage and privacy
 
-A workspace contains `.brago/config.toml`, Markdown in `entries/YYYY/`, optional `projects/`, `attachments/` and `reports/`. The in-memory index refreshes from files on reads. Brago processes use a workspace lock, atomic replacements and revision checks. External editors and cloud sync tools do not participate in the lock. Avoid simultaneous edits to the same file. Use `brago doctor` to inspect entry warnings.
+A workspace contains `.brago/config.toml`, Markdown in `entries/YYYY/`, optional `projects/`, `attachments/` and `reports/`. The in-memory index refreshes from files on reads. Brago processes use a workspace lock, atomic replacements and revision checks. External editors and cloud sync tools do not participate in the lock. Avoid simultaneous edits to the same file. Use `brago doctor` to inspect entry and project warnings. Invalid project files stay on disk for manual repair and are skipped when loading the workspace.
 
 Choose an alias or path with `-w`, or set `BRAGO_WORKSPACE`. Without either, Brago looks for a workspace in the current directory or its ancestors, then uses the registered default. Use `brago workspace list` and `brago workspace use NAME`. Override the registry directory with `BRAGO_CONFIG_DIR`.
 

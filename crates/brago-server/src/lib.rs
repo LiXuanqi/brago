@@ -70,7 +70,7 @@ async fn state(State(app): State<App>, Query(mut q): Query<Params>) -> Response 
     io(move || {
         q.entry("workspace".into()).or_insert(app.current.clone());
         let s = lookup(&app, &q)?;
-        let index = s.scan()?;
+        let mut index = s.scan()?;
         let mut entries: Vec<_> = index
             .entries
             .into_values()
@@ -80,7 +80,7 @@ async fn state(State(app): State<App>, Query(mut q): Query<Params>) -> Response 
             })
             .collect();
         entries.sort_by_key(|e| std::cmp::Reverse((e.value.date, e.value.created_at)));
-        let docs = s.project_docs()?;
+        let docs = s.scan_projects(&mut index.warnings)?;
         let revisions: BTreeMap<_, _> = docs.iter().map(|d| (&d.value.id, &d.revision)).collect();
         Ok(Json(json!({
             "workspace":q["workspace"],"workspaces":app.stores.keys().collect::<Vec<_>>(),
@@ -128,12 +128,10 @@ fn mutate(store: LocalStore, route: &str, mut v: Value, q: Params) -> Result<Val
             let highlight = v
                 .as_object_mut()
                 .and_then(|m| m.remove("highlight"))
-                .and_then(|v| v.as_bool())
+                .map(parse::<bool>)
+                .transpose()?
                 .unwrap_or(false);
-            let result = api.create(parse::<CreateEntry>(v)?)?;
-            if highlight {
-                api.set_highlight(result.id, &api.get(result.id)?.revision, true)?;
-            }
+            let result = api.create_with_highlight(parse::<CreateEntry>(v)?, highlight)?;
             return Ok(json!(result));
         }
         x if x.starts_with("entries/") => {
@@ -155,13 +153,14 @@ fn mutate(store: LocalStore, route: &str, mut v: Value, q: Params) -> Result<Val
             let mut report: Report = parse(v["report"].take())?;
             return match x {
                 "reports/review" => {
-                    reviews::review(&store, &mut report)?;
+                    let token = v["review_token"].as_str().ok_or(Error::Conflict)?;
+                    reviews::review(&store, &mut report, token)?;
                     Ok(json!(report))
                 }
                 "reports/preview" => Ok(
                     json!({"markdown":reviews::render(&store,&report,v["include_evidence"]==true)?}),
                 ),
-                "reports/check" => Ok(json!({"issues":reviews::check(&store,&report)?})),
+                "reports/check" => Ok(json!(reviews::check(&store, &report)?)),
                 "reports/save" => {
                     store.save_report(&report, v["revision"].as_str())?;
                     Ok(json!(store.load_report(report.id)?))
@@ -187,6 +186,11 @@ async fn attachment(State(app): State<App>, Query(q): Query<Params>) -> Response
     io(move || {
         let path = q.get("path").ok_or(Error::InvalidInput)?;
         let bytes = lookup(&app, &q)?.attachment(path)?;
+        if q.get("digest")
+            .is_some_and(|expected| !reviews::attachment_matches(&bytes, expected))
+        {
+            return Err(Error::Conflict);
+        }
         let mime = mime_guess::from_path(path)
             .first_raw()
             .filter(|m| matches!(*m, "image/png" | "image/jpeg" | "image/gif" | "image/webp"))

@@ -5,6 +5,7 @@ import {
   day,
   monthAt,
   editorText,
+  exportPolicy,
   filterRows,
   overlaps,
   pending,
@@ -84,4 +85,12 @@ test('calendar weeks start on Monday and month navigation avoids end-of-month ov
   assert.equal(monthAt('2026-01-01', -1).from, '2025-12-01')
   assert.equal(monthAt('2026-12-31', 1).to, '2027-01-31')
   assert.equal(monthAt('2026-06-14').leading, 0)
+})
+
+test('legacy image grants distinguish captions from whole images', () => {
+  const image = { kind: 'image', export: 'embed' }
+  assert.equal(exportPolicy(image), 'image')
+  assert.equal(exportPolicy({ ...image, excerpt: 'caption' }), 'excerpt')
+  assert.equal(exportPolicy({ ...image, excerpt: 'caption', export: 'image' }), 'image')
+  assert.equal(exportPolicy({ kind: 'text', export: 'embed' }), 'excerpt')
 })

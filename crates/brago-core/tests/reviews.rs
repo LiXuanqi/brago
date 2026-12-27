@@ -63,9 +63,11 @@ fn changed_statement_requires_recheck_and_stale_saves_fail() {
     let saved = store.load_report(report.id).unwrap();
     let mut edited = saved.value;
     edited.content = edited.content.replace("mentored", "supported");
-    assert_eq!(reviews::check(&store, &edited).unwrap().len(), 1);
+    let check = reviews::check(&store, &edited).unwrap();
+    assert_eq!(check.issues.len(), 1);
+    let token = check.review_token.unwrap();
     assert_eq!(store.preview_markdown(&edited), Err(Error::Conflict));
-    reviews::review(&store, &mut edited).unwrap();
+    reviews::review(&store, &mut edited, &token).unwrap();
     store.save_report(&edited, Some(&saved.revision)).unwrap();
     assert_eq!(
         store.save_report(&report, Some(&saved.revision)),
@@ -75,7 +77,7 @@ fn changed_statement_requires_recheck_and_stale_saves_fail() {
     assert_eq!(reviews::list(&store).unwrap().len(), 1);
     edited.content.push_str("uncited");
     assert_eq!(
-        reviews::review(&store, &mut edited),
+        reviews::review(&store, &mut edited, &token),
         Err(Error::InvalidInput)
     );
 }
@@ -106,8 +108,18 @@ fn only_the_replaced_attachment_needs_rechecking() {
     assert!(opt_in.contains("https://example.org/pull/101"));
     assert!(opt_in.contains("data:image/png;base64,"));
     assert!(!opt_in.contains("PRIVATE_SLACK_SENTINEL"));
+    let checked = reviews::check(&store, &report).unwrap();
+    let token = checked.review_token.unwrap();
     fs::write(tmp.path().join("attachments/chart.png"), b"new bytes").unwrap();
-    let issues = reviews::check(&store, &report).unwrap();
+    let mut report = report;
+    assert_eq!(
+        reviews::review(&store, &mut report, &token),
+        Err(Error::Conflict)
+    );
+    let changed = reviews::check(&store, &report).unwrap();
+    assert_ne!(checked.attachment_digests, changed.attachment_digests);
+    assert_eq!(checked.entry_revisions, changed.entry_revisions);
+    let issues = changed.issues;
     assert_eq!(issues.len(), 1);
     let expected = report
         .citations
@@ -155,10 +167,17 @@ fn selected_summary_replaces_source_prose_but_preserves_original_citations() {
             .any(|c| c.entry_id == source_id && c.evidence_id.is_some())
     );
     let mut source = store.load(source_id).unwrap();
+    let token = reviews::check(&store, &report)
+        .unwrap()
+        .review_token
+        .unwrap();
     source.value.status = Status::Dismissed;
     store.replace(&source.value, &source.revision).unwrap();
     assert_eq!(store.preview_markdown(&report), Err(Error::Conflict));
-    assert_eq!(reviews::review(&store, &mut report), Err(Error::Conflict));
+    assert_eq!(
+        reviews::review(&store, &mut report, &token),
+        Err(Error::Conflict)
+    );
 }
 
 #[test]
@@ -235,7 +254,11 @@ fn pasted_prose_does_not_republish_private_evidence() {
         0,
         "PRIVATE_SLACK_SENTINEL https://internal.example.org attachments/chart.png ",
     );
-    reviews::review(&store, &mut report).unwrap();
+    let token = reviews::check(&store, &report)
+        .unwrap()
+        .review_token
+        .unwrap();
+    reviews::review(&store, &mut report, &token).unwrap();
     for opt_in in [false, true] {
         let output = reviews::render(&store, &report, opt_in).unwrap();
         assert!(!output.contains("PRIVATE_SLACK_SENTINEL"));
@@ -258,4 +281,75 @@ fn invalid_draft_is_isolated_and_preserved() {
         Err(Error::InvalidInput)
     ));
     assert_eq!(fs::read_to_string(path).unwrap(), "broken");
+}
+
+#[test]
+fn review_rejects_a_source_changed_after_check_without_partially_approving() {
+    let (_tmp, store) = workspace();
+    let mut report = draft(&store);
+    report.content = report.content.replace("implemented", "shipped");
+    let check = reviews::check(&store, &report).unwrap();
+    let token = check.review_token.unwrap();
+    let original = serde_json::to_value(&report).unwrap();
+    let id = report.citations.last().unwrap().entry_id;
+    let mut row = store.load(id).unwrap();
+    assert_eq!(check.entry_revisions[&id], row.revision);
+    row.value.content = "I mentored two teammates.".into();
+    store.replace(&row.value, &row.revision).unwrap();
+
+    assert_eq!(
+        reviews::review(&store, &mut report, &token),
+        Err(Error::Conflict)
+    );
+    assert_eq!(serde_json::to_value(&report).unwrap(), original);
+    assert_eq!(store.preview_markdown(&report), Err(Error::Conflict));
+
+    report.content = report.content.replace("a teammate", "two teammates");
+    let fresh = reviews::check(&store, &report).unwrap();
+    assert_ne!(check.entry_revisions[&id], fresh.entry_revisions[&id]);
+    reviews::review(&store, &mut report, &fresh.review_token.unwrap()).unwrap();
+    assert!(
+        store
+            .preview_markdown(&report)
+            .unwrap()
+            .contains("two teammates")
+    );
+}
+
+#[test]
+fn review_is_bound_to_the_draft_and_current_evidence() {
+    let (_tmp, store) = workspace();
+    let mut report = draft(&store);
+    let token = reviews::check(&store, &report)
+        .unwrap()
+        .review_token
+        .unwrap();
+    report.content = report.content.replace("mentored", "managed");
+    assert_eq!(
+        reviews::review(&store, &mut report, &token),
+        Err(Error::Conflict)
+    );
+
+    let token = reviews::check(&store, &report)
+        .unwrap()
+        .review_token
+        .unwrap();
+    let c = report
+        .citations
+        .iter()
+        .find(|c| c.evidence_id.is_some())
+        .unwrap();
+    let mut row = store.load(c.entry_id).unwrap();
+    row.value
+        .evidence
+        .iter_mut()
+        .find(|ev| Some(ev.id) == c.evidence_id)
+        .unwrap()
+        .detail
+        .note = Some("Incorrect benchmark".into());
+    store.replace(&row.value, &row.revision).unwrap();
+    assert_eq!(
+        reviews::review(&store, &mut report, &token),
+        Err(Error::Conflict)
+    );
 }

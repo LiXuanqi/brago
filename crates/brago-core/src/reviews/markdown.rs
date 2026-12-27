@@ -24,7 +24,13 @@ fn footnote(
     expected: Option<&str>,
 ) -> Result<Option<String>, Error> {
     let material = &ev.detail.material;
-    match ev.export {
+    // Old clients used one policy for both choices. Resolve ambiguous
+    // grants to the excerpt, never to the full screenshot.
+    let policy = match (ev.export, material) {
+        (Export::Embed, Material::Image { excerpt: None, .. }) => Export::Image,
+        (other, _) => other,
+    };
+    match policy {
         Export::ReferenceOnly => Ok(None),
         Export::Link => {
             let url = match material {
@@ -35,31 +41,33 @@ fn footnote(
             };
             Ok(url.and_then(public_url))
         }
-        Export::Embed => {
-            if let Material::Image { path, .. } = material {
-                use base64::{Engine, engine::general_purpose::STANDARD};
-                let bytes = store.attachment(path)?;
-                if Some(digest(&bytes).as_str()) != expected {
-                    return Err(Error::Conflict);
-                }
-                let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                    "png"
-                } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-                    "jpeg"
-                } else {
-                    return Ok(None);
-                };
-                return Ok(Some(format!(
-                    "![Evidence](data:image/{mime};base64,{})",
-                    STANDARD.encode(bytes)
-                )));
+        Export::Image => {
+            let Material::Image { path, .. } = material else {
+                return Ok(None);
+            };
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            let bytes = store.attachment(path)?;
+            if Some(digest(&bytes).as_str()) != expected {
+                return Err(Error::Conflict);
             }
+            let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                "png"
+            } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+                "jpeg"
+            } else {
+                return Ok(None);
+            };
+            Ok(Some(format!(
+                "![Evidence](data:image/{mime};base64,{})",
+                STANDARD.encode(bytes)
+            )))
+        }
+        Export::Excerpt | Export::Embed => {
             let excerpt = match material {
                 Material::Text { excerpt, .. } => Some(excerpt.as_str()),
-                Material::Link { excerpt, .. } | Material::File { excerpt, .. } => {
-                    excerpt.as_deref()
-                }
-                Material::Image { .. } => unreachable!(),
+                Material::Link { excerpt, .. }
+                | Material::File { excerpt, .. }
+                | Material::Image { excerpt, .. } => excerpt.as_deref(),
             };
             Ok(excerpt.map(|s| redact(&s.split_whitespace().collect::<Vec<_>>().join(" "))))
         }
