@@ -95,6 +95,20 @@ pub struct Receipt {
 
 /// Internal storage only. Compare and replace under the same workspace lock.
 pub trait Store {
+    fn validate_refs(
+        &self,
+        ids: &[Uuid],
+        projects: &[String],
+        smart: bool,
+        target: Option<Uuid>,
+    ) -> Result<(), Error> {
+        let _ = (projects, smart, target);
+        if ids.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::PermissionDenied)
+        }
+    }
     fn entries(&self) -> Result<Vec<Versioned<Entry>>, Error>;
     fn projects(&self) -> Result<Vec<Project>, Error>;
     fn load(&self, id: Uuid) -> Result<Versioned<Entry>, Error>;

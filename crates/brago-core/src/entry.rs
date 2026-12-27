@@ -69,7 +69,7 @@ pub struct Entry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub sources: Vec<Uuid>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub source_refs: Vec<Uuid>,
     #[serde(default)]
     pub evidence: Vec<crate::evidence::Evidence>,
