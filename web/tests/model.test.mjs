@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   clearFilters,
   day,
+  monthAt,
   editorText,
   filterRows,
   overlaps,
@@ -72,4 +73,15 @@ test('untrusted Markdown evidence can only link out to HTTP(S)', () => {
   ])
     assert.equal(safeURL(bad), undefined)
   assert.equal(safeURL('https://example.org'), 'https://example.org')
+})
+
+test('calendar weeks start on Monday and month navigation avoids end-of-month overflow', () => {
+  const leap = monthAt('2024-01-31', 1)
+  assert.equal(leap.from, '2024-02-01')
+  assert.equal(leap.to, '2024-02-29')
+  assert.equal(leap.days.length, 29)
+  assert.equal(leap.leading, 3)
+  assert.equal(monthAt('2026-01-01', -1).from, '2025-12-01')
+  assert.equal(monthAt('2026-12-31', 1).to, '2027-01-31')
+  assert.equal(monthAt('2026-06-14').leading, 0)
 })

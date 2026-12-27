@@ -1,15 +1,12 @@
-import { X, Feather, Check, Star, Bot } from 'lucide-react'
+import { Pixel } from './Pixel'
+import { X, Check, Bot } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Entry } from './model'
 
 export function Brand() {
   return (
     <span className="brand">
-      <svg width="27" height="28" viewBox="0 0 28 28" aria-hidden="true" fill="none">
-        <rect width="28" height="28" rx="8" fill="#176751" />
-        <path d="M7 5h4v9l6-6a3 3 0 0 1 4 4l-9 9H7z" fill="white" />
-        <circle cx="19.5" cy="19.5" r="3" fill="#abdcb1" />
-      </svg>
+      <Pixel name="bookmark" size={35} />
       Brago
     </span>
   )
@@ -55,7 +52,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return (
     <div className="empty">
       <div className="well">
-        <Feather size={26} />
+        <Pixel name="quill" size={32} />
       </div>
       <h2>{title}</h2>
       {children}
@@ -64,7 +61,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 export function Mark({ e }: { e: Entry }) {
   return e.status === 'confirmed' && e.highlight ? (
-    <Star size={16} className="star" fill="currentColor" />
+    <Pixel name="star" size={18} />
   ) : e.status === 'unreviewed' ? (
     <Bot size={16} className="tint" />
   ) : (
