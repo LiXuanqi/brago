@@ -44,11 +44,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Install Brago's Codex skill, assistant MCP and capture instructions.
+    /// Install Brago's Codex skill and either daily or staging-only MCP.
     Setup {
         #[arg(value_parser=["codex"])]
         target: String,
-        #[arg(long,value_parser=["manual","suggest","smart"])]
+        #[arg(long,value_parser=["manual","suggest","smart","backfill"])]
         mode: Option<String>,
     },
     /// Remove Brago-managed Codex settings and skill.
@@ -146,6 +146,8 @@ enum Grant {
     Capture,
     ReadOnly,
     Assistant,
+    /// Read visible entries and stage backfill proposals without journal writes.
+    Backfill,
 }
 #[derive(Subcommand)]
 enum ProjectCmd {
@@ -790,9 +792,17 @@ async fn run(cli: Cli) -> Result<(), Error> {
         if selector.is_none() {
             return Err(InvalidInput);
         }
+        let capture_mode = if matches!(access, Grant::Backfill) {
+            if capture_mode != "manual" {
+                return Err(InvalidInput);
+            }
+            "backfill".into()
+        } else {
+            capture_mode
+        };
         let profile = match access {
             Grant::Capture => Profile::Capture,
-            Grant::ReadOnly => Profile::ReadOnly,
+            Grant::ReadOnly | Grant::Backfill => Profile::ReadOnly,
             Grant::Assistant => Profile::Assistant,
         };
         let agent = Actor::Agent {

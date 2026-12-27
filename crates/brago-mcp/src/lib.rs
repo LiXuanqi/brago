@@ -3,7 +3,7 @@ mod tools;
 
 use std::sync::Arc;
 
-use brago_core::{ports::Store, service::Service};
+use brago_core::{service::Service, storage::LocalStore};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -14,13 +14,13 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 
-struct Brago<S> {
-    service: Arc<Service<S>>,
+struct Brago {
+    service: Arc<Service<LocalStore>>,
     workspace: String,
     mode: String,
 }
 
-impl<S: Store + Send + Sync + 'static> ServerHandler for Brago<S> {
+impl ServerHandler for Brago {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("brago",env!("CARGO_PKG_VERSION")))
@@ -80,13 +80,16 @@ impl<S: Store + Send + Sync + 'static> ServerHandler for Brago<S> {
 }
 
 /// Run the stdio transport until the client disconnects.
-pub async fn serve<S: Store + Send + Sync + 'static>(
-    service: Service<S>,
+pub async fn serve(
+    service: Service<LocalStore>,
     name: String,
     mode: String,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if service.is_owner() {
         return Err("MCP requires an agent principal".into());
+    }
+    if mode == "backfill" && service.profile() != brago_core::service::Profile::ReadOnly {
+        return Err("Backfill requires a read-only journal".into());
     }
     let service = if mode == "smart" {
         service.smart_capture()
@@ -227,3 +230,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod source_tests;
