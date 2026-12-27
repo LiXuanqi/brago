@@ -124,6 +124,20 @@ fn change(api: &Service<LocalStore>, id: Uuid, v: &Value) -> Result<()> {
 fn mutate(store: LocalStore, route: &str, mut v: Value, q: Params) -> Result<Value> {
     let api = Service::owner(store.clone());
     match route {
+        "backfill/set_source_preference" => return brago_core::sources::preference(&store, v),
+        x if x.starts_with("backfill/") => {
+            let mut session =
+                brago_core::backfill::invoke(&store, None, &x["backfill/".len()..], v)?;
+            if let Some(candidates) = session["candidates"].as_array() {
+                let ids = candidates
+                    .iter()
+                    .flat_map(|c| c["draft"]["source_refs"].as_array().into_iter().flatten())
+                    .filter_map(|id| id.as_str()?.parse::<Uuid>().ok())
+                    .collect();
+                session["sources"] = json!(brago_core::sources::summaries(&store, &ids)?);
+            }
+            return Ok(session);
+        }
         "entries" => {
             let highlight = v
                 .as_object_mut()
@@ -206,7 +220,16 @@ async fn assets(req: Request) -> Response {
     #[folder = "../../web/dist/"]
     struct Assets;
     let path = req.uri().path().trim_start_matches('/');
-    let path = if path.is_empty() { "index.html" } else { path };
+    let path = if path.is_empty()
+        || path == "backfill"
+        || path
+            .strip_prefix("backfill/")
+            .is_some_and(|id| id.parse::<Uuid>().is_ok())
+    {
+        "index.html"
+    } else {
+        path
+    };
     match Assets::get(path) {
         Some(a) => (
             [(
@@ -284,4 +307,38 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     eprintln!("Brago is running at http://{}", listener.local_addr()?);
     axum::serve(listener, routes).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_reviews_are_bound_to_workspace_and_revision() {
+        let root = std::env::temp_dir().join(format!("brago-{}", Uuid::now_v7()));
+        let work = LocalStore::init(&root.join("work"), "work").unwrap();
+        let other = LocalStore::init(&root.join("other"), "other").unwrap();
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../fixtures/backfill.json")).unwrap();
+        let post = |route: &str, body: Value| mutate(work.clone(), route, body, Params::new());
+        let session = post("backfill/create_backfill", fixture["scope"].clone()).unwrap();
+        let id = &session["id"];
+        let wrong_workspace = mutate(
+            other,
+            "backfill/get_backfill",
+            json!({"id":id}),
+            Params::new(),
+        );
+        assert_eq!(wrong_workspace, Err(Error::EntryNotFound));
+        let proposal =
+            json!({"id":id,"revision":session["revision"],"candidates":[fixture["candidate"]]});
+        let preview = post("backfill/upsert_candidates", proposal.clone()).unwrap();
+        assert!(preview["sources"].as_array().unwrap().is_empty());
+        assert_eq!(
+            post("backfill/upsert_candidates", proposal),
+            Err(Error::Conflict)
+        );
+        assert!(work.entries().unwrap().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -50,7 +50,7 @@ brago -w work project link payments
 brago -w work setup codex --mode smart
 ```
 
-The first command links the local origin to a project slug. Alternatively use `--repository github.com/team/payments`. Setup installs the embedded skill under `~/.agents/skills/brago` and manages marked blocks in Codex's config.toml and AGENTS.md under CODEX_HOME (default ~/.codex). Restart Codex. One installation selects one workspace. All modes grant assistant access to the workspace, including reads of all agent-visible entries. Use a separate workspace to isolate sensitive work.
+The first command links the local origin to a project slug. Alternatively use `--repository github.com/team/payments`. Setup installs the embedded skill under `~/.agents/skills/brago` and manages marked blocks in Codex's config.toml and AGENTS.md under CODEX_HOME (default ~/.codex). Restart Codex. One installation selects one workspace. Daily modes grant assistant access to the workspace, including reads of all agent-visible entries. Use a separate workspace to isolate sensitive work.
 
 - `manual` waits for an explicit request such as `$brago record this fix`. This is the noninteractive default.
 - `suggest` proposes a milestone and asks before writing.
@@ -58,7 +58,21 @@ The first command links the local origin to a project slug. Alternatively use `-
 
 Invocation and approval prompts depend on Codex following instructions. There is no hook, activity log or background process. Re-run setup to change modes or refresh the skill. Run `brago uninstall codex` to remove managed content. Existing unmanaged settings or local edits to managed content cause a conflict. Preserve those changes separately before retrying.
 
-For [historical backfill](skills/brago/references/backfill.md), ask Codex to use existing authorized connectors, e.g. `$brago backfill 2025 for team/payments and #payments. Preview January first. Wait for approval before writing.` This is a guided skill workflow. Brago keeps no connector credentials or persistent scan cursor.
+### Backfill previous work
+
+Switch the managed Codex installation to the restricted historical workflow and restart Codex. Start Brago on the same machine with the same workspace.
+
+```sh
+brago -w work setup codex --mode backfill
+brago -w work serve
+```
+
+1. Open **Backfill** and choose the date range, timezone, providers and projects. Include allowed repositories, channel names, account aliases and exclusions. Copy the session prompt into Codex. Alternatively ask Codex to start a session and open its local review link.
+2. Codex uses [the backfill skill](skills/brago/references/backfill.md) and available authorized connectors. It can read granted entries, register sources and stage proposals. Only the local owner can import. Check source coverage for missing months or permissions. Pause or resume in the browser and give Codex the same session prompt if a run stops.
+3. Review the proposed records. **Create** adds an unreviewed entry. **Enrich** keeps the original text and status, adding source references and unreviewed evidence. Resolve ambiguous matches or skip them. Select **Review import** to check the totals before approval. Undo protects records changed since import.
+4. Restore daily mode with `brago -w work setup codex --mode smart` (or `manual` or `suggest`) and restart Codex. Backfill mode replaces the managed daily grant while active. Separately configured MCP servers or direct filesystem access are outside this boundary.
+
+Source records are scoped to one workspace. Use stable provider IDs and canonical links. A PR and its Files view map to the same source. A substantive review may have its own identity. Entry `sources` still refers to other entries, `source_refs` tracks the external objects used to group work, and optional evidence `source_ref` identifies the object behind one proof. A source reference is visible to agents with access to the associated project and entry. Evidence content remains subject to its own access and export rules. Existing Markdown needs no bulk migration.
 
 ### Manual MCP configuration
 
@@ -72,6 +86,7 @@ args = ["-w", "work", "--agent", "codex", "mcp", "--access", "capture"]
 
 - `capture` lets the agent submit new entries and inspect capabilities.
 - `read-only` allows scoped browsing and search.
+- `backfill` allows source registration and historical proposals with no direct journal writes.
 - `assistant` also allows adding entries and appending pending evidence. Repeat `--project SLUG` after `mcp` to restrict access.
 
 Install [skills/brago](skills/brago/SKILL.md) as a complete directory in your agent's skills folder. Ask it to record a milestone or help draft a review. Automatic capture requires opt-in. No hook is installed. Agent-visible evidence and report export use separate grants.
@@ -92,7 +107,7 @@ brago restore private-backup.json ./restored
 brago workspace register ./restored --name restored
 ```
 
-Use a new backup filename and a new or empty destination. The backup includes private records, drafts and attachments. It excludes the machine's registry and agent configuration.
+Use a new backup filename and a new or empty destination. The backup includes private records, drafts, attachments, source metadata in `.brago/sources/` and sessions (including progress and import receipts) in `.brago/backfills/`. Existing Git-backed workspaces should exclude both directories from public sync. It excludes the machine's registry and agent configuration.
 
 ## Build from source
 

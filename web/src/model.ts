@@ -1,6 +1,7 @@
 export type Status = 'confirmed' | 'unreviewed' | 'dismissed'
 export type Evidence = {
   id: string
+  source_ref?: string
   kind: 'link' | 'text' | 'image' | 'file'
   title?: string
   note?: string
@@ -34,6 +35,7 @@ export type Entry = {
   tags: string[]
   evidence: Evidence[]
   sources: string[]
+  source_refs?: string[]
 }
 export type Versioned<T> = { revision: string; value: T }
 export type Row = Versioned<Entry>

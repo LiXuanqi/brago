@@ -27,6 +27,24 @@ const folder = [
 ]
 
 const sprites = {
+  hourglass: [
+    '..KKKKKKKKKKKK..',
+    '..KsssssssssBK..',
+    '..KKKKKKKKKKKK..',
+    '...KwwwwwwddK...',
+    '...KplyyyggdK...',
+    '....KpyyggdK....',
+    '.....KpygdK.....',
+    '......KygK......',
+    '......KygK......',
+    '.....KwydpK.....',
+    '....KwwyppdK....',
+    '...KwwlyggpdK...',
+    '...KlyyyyyggK...',
+    '..KKKKKKKKKKKK..',
+    '..KbbbbbbbbbBK..',
+    '..KKKKKKKKKKKK..',
+  ],
   bookmark: [
     '..KKKKKKKKKKKK..',
     '..KhhhhhhhhhrK..',
