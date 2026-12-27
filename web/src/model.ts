@@ -72,7 +72,8 @@ export const displayDate = (d: string) =>
     day: 'numeric',
     year: 'numeric',
   })
-export const heading = (entry: Entry) => entry.title || entry.content.trim().split('\n')[0] || 'Untitled'
+export const heading = (entry: Entry) =>
+  entry.title || entry.content.trim().split('\n')[0] || 'Untitled'
 export const split = (s: string) =>
   Array.from(
     new Set(
@@ -107,7 +108,14 @@ export type Filters = {
   to: string
   status: string
 }
-export const clearFilters: Filters = { query: '', project: '', tag: '', from: '', to: '', status: '' }
+export const clearFilters: Filters = {
+  query: '',
+  project: '',
+  tag: '',
+  from: '',
+  to: '',
+  status: '',
+}
 export function filterRows(rows: Row[], page: string, f: Filters) {
   const q = f.query.trim().toLowerCase()
   return rows
@@ -135,7 +143,8 @@ export function filterRows(rows: Row[], page: string, f: Filters) {
     })
     .sort(
       (a, b) =>
-        b.value.date.localeCompare(a.value.date) || b.value.created_at.localeCompare(a.value.created_at),
+        b.value.date.localeCompare(a.value.date) ||
+        b.value.created_at.localeCompare(a.value.created_at),
     )
 }
 
@@ -151,4 +160,22 @@ export function rawText(report: Report, text: string) {
     const c = report.citations[Number(n) - 1]
     return c ? '[^' + c.id + ']' : match
   })
+}
+
+/** Work in local calendar days. Always move from the first to avoid month-end overflow. */
+export function monthAt(date: string, offset = 0) {
+  const start = new Date(date.slice(0, 7) + '-01T12:00:00')
+  start.setMonth(start.getMonth() + offset)
+  const end = new Date(start)
+  end.setMonth(end.getMonth() + 1, 0)
+  return {
+    from: day(start),
+    to: day(end),
+    name: start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+    leading: (start.getDay() + 6) % 7,
+    days: Array.from(
+      { length: end.getDate() },
+      (_, i) => day(start).slice(0, 8) + String(i + 1).padStart(2, '0'),
+    ),
+  }
 }

@@ -1,3 +1,4 @@
+import { Pixel } from './Pixel'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -5,7 +6,6 @@ import {
   BookOpenCheck,
   Check,
   Download,
-  FileText,
   Plus,
   Save,
   ShieldCheck,
@@ -51,7 +51,10 @@ export function Reports() {
   return (
     <div className="canvas">
       <div className="actions section-heading">
-        <h1>Reports</h1>
+        <h1>
+          <Pixel name="report" size={32} />
+          Reports
+        </h1>
         {state.reports.length > 0 && <div className="push">{create}</div>}
       </div>
       {state.reports.length === 0 ? (
@@ -61,8 +64,12 @@ export function Reports() {
         </Empty>
       ) : (
         state.reports.map(({ value: r, revision }: Versioned<Report>) => (
-          <button className="report-row" key={r.id} onClick={() => setDraft({ report: r, revision })}>
-            <FileText />
+          <button
+            className="report-row"
+            key={r.id}
+            onClick={() => setDraft({ report: r, revision })}
+          >
+            <Pixel name="report" />
             <span>
               <strong>{r.title}</strong>
               <small>
@@ -88,7 +95,9 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
   const [ids, setIds] = useState<string[]>([])
   const rows = state.entries.filter(
     ({ value: e }) =>
-      e.status !== 'dismissed' && (!project || e.projects.includes(project)) && overlaps(e, from, to),
+      e.status !== 'dismissed' &&
+      (!project || e.projects.includes(project)) &&
+      overlaps(e, from, to),
   )
   const available = rows.filter((r) => r.value.status === 'confirmed').map((r) => r.value.id)
   const entry_ids = available.filter((id) => ids.includes(id))
@@ -111,7 +120,10 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
         <ArrowLeft />
         Reports
       </button>
-      <h1>Prepare a report</h1>
+      <h1>
+        <Pixel name="report" size={32} />
+        Prepare a report
+      </h1>
       <div className="fields panel">
         <div className="pair">
           <label>
@@ -283,7 +295,10 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
         Reports
       </button>
       <div className="actions section-heading">
-        <h1>{report.title}</h1>
+        <h1>
+          <Pixel name="report" size={32} />
+          {report.title}
+        </h1>
         <button
           className="outline push"
           disabled={busy || !checks}
@@ -321,22 +336,23 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
             <p className="warn">{invalid}</p>
           ) : (
             <p className="muted">
-              Keep each [^number] next to its statement. Select a number in Sources to check the original
-              material.
+              Keep each [^number] next to its statement. Select a number in Sources to check the
+              original material.
             </p>
           )}
           {checks && issues.length > 0 && (
             <div className="panel">
               <p>
-                {issues.length} citations need review. Verify each statement before accepting all current
-                sources.
+                {issues.length} citations need review. Verify each statement before accepting all
+                current sources.
               </p>
               <button
                 disabled={busy}
                 className="outline"
                 onClick={() =>
                   run(
-                    async () => change(await api<Report>(state.workspace, 'reports/review', { report })),
+                    async () =>
+                      change(await api<Report>(state.workspace, 'reports/review', { report })),
                     'Reviewed current sources',
                   )
                 }
@@ -346,12 +362,19 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
             </div>
           )}
           <label className="check">
-            <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={include}
+              onChange={(e) => setInclude(e.target.checked)}
+            />
             Include evidence explicitly allowed for export
           </label>
         </div>
         <div className="panel citations">
-          <h3>Sources · {report.citations.length}</h3>
+          <h3>
+            <Pixel name="bookmark" size={18} />
+            Sources · {report.citations.length}
+          </h3>
           <div className="actions">
             {report.citations.map((c, i) => (
               <button

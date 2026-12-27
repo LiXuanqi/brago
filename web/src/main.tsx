@@ -1,23 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  LayoutList,
-  Inbox,
   Star,
-  FileText,
   Search,
   Plus,
-  PanelLeft,
+  Menu,
   ChevronDown,
   ArrowUp,
   SlidersHorizontal,
-  Paperclip,
-  Check,
-  HardDrive,
-  ChevronRight,
   RefreshCw,
   X,
-  Folder,
   Edit3,
   Calendar,
   Maximize2,
@@ -29,7 +21,6 @@ import {
   day,
   displayDate,
   filterRows,
-  heading,
   pending,
   projectList,
   type Project,
@@ -38,10 +29,18 @@ import {
 } from './model'
 import { Detail, EntryForm, ProjectForm } from './entry'
 import { Reports } from './reports'
-import { Brand, Dot, Empty, Mark } from './ui'
+import { Almanac, MonthNav, JournalDays } from './Journal'
+import { Landscape } from './Landscape'
+import { Pixel } from './Pixel'
+import { Brand, Empty } from './ui'
 import './style.css'
 
-const views = { Timeline: LayoutList, Inbox, Highlights: Star, Reports: FileText }
+const views = {
+  Timeline: 'calendar',
+  Inbox: 'mail',
+  Highlights: 'star',
+  Reports: 'report',
+} as const
 type Page = keyof typeof views
 function Root() {
   const [space, setSpace] = useState('')
@@ -56,7 +55,17 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
   const [filters, setFilters] = useState(clearFilters)
   const [filtering, setFiltering] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [mobile, setMobile] = useState(false)
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width:800px)').matches)
+  const [menuToggled, setMenuToggled] = useState(false)
+  useEffect(() => {
+    const screen = window.matchMedia('(max-width:800px)')
+    function resize() {
+      setNarrow(screen.matches)
+      setMenuToggled(false)
+    }
+    screen.addEventListener('change', resize)
+    return () => screen.removeEventListener('change', resize)
+  }, [])
   const [detail, setDetail] = useState('')
   const [editing, setEditing] = useState(false)
   const [projectEdit, setProjectEdit] = useState<{ project?: Project }>()
@@ -111,10 +120,13 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
     function onKey(e: KeyboardEvent) {
       if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') {
-        setMobile(false)
+        setMenuToggled(false)
         setFilters(clearFilters)
       }
-      if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))
+      if (
+        e.target instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)
+      )
         return
       if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
         e.preventDefault()
@@ -164,7 +176,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
     setProject(id)
     setFilters(clearFilters)
     setFiltering(false)
-    setMobile(false)
+    setMenuToggled(false)
     setLimit(40)
     window.scrollTo(0, 0)
     return true
@@ -201,85 +213,32 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
       setFilters(clearFilters)
     }, 'Entry saved')
   }
-  function block(row: Row, index: number) {
-    const e = row.value
-    const description = e.title ? e.content : e.content.split('\n').slice(1).join(' ')
-    return (
-      <div key={e.id}>
-        {rows[index - 1]?.value.date !== e.date && (
-          <div className="date-label">
-            {e.date === day() ? 'Today' : displayDate(e.date)}
-            <hr />
-          </div>
-        )}
-        <div className="entry-line">
-          <button className="entry-content" onClick={() => setDetail(e.id)}>
-            <span className="mark">
-              <Mark e={e} />
-            </span>
-            <span className="entry-text">
-              <strong>{heading(e)}</strong>
-              {description && <span className="excerpt">{description}</span>}
-              <span className="meta">
-                {pending(e) && (
-                  <span className="pending">
-                    {e.status === 'unreviewed' ? 'Needs review' : 'Evidence to review'}
-                  </span>
-                )}
-                {e.status === 'dismissed' && <span>Dismissed</span>}
-                {e.projects.map((id) => (
-                  <span key={id}>
-                    <Dot id={id} />
-                    {projects.find((p) => p.id === id)?.name || id}
-                  </span>
-                ))}
-                {e.tags.map((t) => (
-                  <span key={t}>#{t}</span>
-                ))}
-                {e.evidence.length > 0 && (
-                  <span>
-                    <Paperclip size={13} />
-                    {e.evidence.length}
-                  </span>
-                )}
-                <span>{e.created_by.name || 'You'}</span>
-              </span>
-            </span>
-          </button>
-          {e.status === 'confirmed' ? (
-            <button
-              disabled={busy}
-              className="icon fade"
-              title={e.highlight ? 'Remove highlight' : 'Highlight'}
-              onClick={() =>
-                run(() => update(row, e.highlight ? 'unhighlight' : 'highlight'), 'Entry updated')
-              }
-            >
-              <Star />
-            </button>
-          ) : (
-            <button
-              disabled={busy}
-              className="outline"
-              onClick={() => run(() => update(row, 'confirm'), 'Entry confirmed')}
-            >
-              <Check />
-              Confirm
-            </button>
-          )}
-        </div>
-      </div>
-    )
+  const calendarDate =
+    filters.from ||
+    filters.to ||
+    (page === 'Timeline' && !project && !filtered && rows.length && rows[0].value.date < day()
+      ? rows[0].value.date
+      : day())
+  const journal = page === 'Timeline' && !project
+  function choose(from: string, to: string) {
+    if (!journal && !go('Timeline')) return
+    setFilters({ ...(journal ? filters : clearFilters), from, to })
+    setLimit(40)
+    setMenuToggled(false)
+    window.scrollTo(0, 0)
   }
   return (
     <Context.Provider value={{ state, run, update, busy, open: setDetail }}>
-      {mobile && (
-        <button aria-label="Close sidebar" className="shade" onClick={() => setMobile(false)} />
+      {menuToggled && (
+        <button
+          aria-label="Close sidebar"
+          className="shade"
+          onClick={() => setMenuToggled(false)}
+        />
       )}
-      <aside className={mobile ? 'visible' : ''}>
+      <aside className={menuToggled ? 'toggled' : ''}>
         <Brand />
         <label className="workspace">
-          <span className="tile">{workspace[0]?.toUpperCase()}</span>
           {workspace}
           <ChevronDown className="push" />
           <select
@@ -301,10 +260,13 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
         </label>
         <nav>
           {(Object.keys(views) as Page[]).map((v) => {
-            const Icon = views[v]
             return (
-              <button className={page === v && !project ? 'selected' : ''} key={v} onClick={() => go(v)}>
-                <Icon />
+              <button
+                className={page === v && !project ? 'selected' : ''}
+                key={v}
+                onClick={() => go(v)}
+              >
+                <Pixel name={views[v]} size={23} />
                 {v}
                 {v === 'Inbox' && inbox > 0 && <span className="badge push">{inbox}</span>}
               </button>
@@ -318,26 +280,31 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
           </button>
         </div>
         <nav className="projects">
-          {projects.map((p) => (
+          {projects.map((p, i) => (
             <button
               key={p.id}
               title={p.name || p.id}
               className={project === p.id ? 'selected' : ''}
               onClick={() => go('Timeline', p.id)}
             >
-              <Dot id={p.id} />
+              <Pixel name={(['folder', 'folderBlue', 'folderPurple'] as const)[i % 3]} />
               <span>{p.name || p.id}</span>
             </button>
           ))}
           {!projects.length && (
             <button className="muted" onClick={() => setProjectEdit({})}>
-              <Folder />
+              <Pixel name="folder" />
               Add a project
             </button>
           )}
         </nav>
+        <Almanac
+          date={calendarDate}
+          choose={choose}
+          selected={filters.from === filters.to ? filters.from : ''}
+        />
         <div className="disk">
-          <HardDrive size={16} />
+          <Pixel name="avatar" size={34} />
           Local workspace
           <button title="Refresh workspace" className="icon push" onClick={refresh}>
             <RefreshCw size={14} />
@@ -346,15 +313,15 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
       </aside>
       <main>
         <header>
-          <button className="icon mobile" aria-label="Open menu" onClick={() => setMobile(true)}>
-            <PanelLeft />
+          <button
+            className="icon menu"
+            aria-label={menuToggled === narrow ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuToggled === narrow}
+            onClick={() => setMenuToggled(!menuToggled)}
+          >
+            <Menu />
           </button>
-          <div className="crumb">
-            {workspace}
-            <ChevronRight size={14} />
-            <b>{title}</b>
-          </div>
-          <div className="search push">
+          <div className="search">
             <Search />
             <input
               ref={search}
@@ -377,8 +344,19 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
               <kbd>/</kbd>
             )}
           </div>
-          <button className="primary" onClick={() => setEditing(true)}>
-            <Plus />
+          {page !== 'Reports' && (
+            <button
+              className={'icon filter ' + (filtering || filtered ? 'selected' : '')}
+              title="Filters"
+              aria-label="Filters"
+              aria-expanded={filtering}
+              onClick={() => setFiltering(!filtering)}
+            >
+              <SlidersHorizontal />
+            </button>
+          )}
+          <button className="primary push" onClick={() => setEditing(true)}>
+            <Pixel name="quill" size={21} />
             New entry
           </button>
         </header>
@@ -394,8 +372,24 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
           <Reports />
         ) : (
           <div className="canvas">
-            <div className="actions section-heading">
-              <h1>{title}</h1>
+            <div className={'actions section-heading ' + (journal ? 'masthead' : '')}>
+              {journal ? (
+                <>
+                  <MonthNav date={calendarDate} choose={choose} />
+                  <button
+                    className="landscape"
+                    title={'Open inbox · ' + inbox + ' pending'}
+                    onClick={() => go('Inbox')}
+                  >
+                    <Landscape pending={inbox > 0} />
+                  </button>
+                </>
+              ) : (
+                <h1>
+                  {page !== 'Timeline' && <Pixel name={views[page]} size={32} />}
+                  {title}
+                </h1>
+              )}
               {current && (
                 <button
                   className="icon"
@@ -405,14 +399,6 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                   <Edit3 />
                 </button>
               )}
-              <button
-                className={'outline push ' + (filtering ? 'selected' : '')}
-                onClick={() => setFiltering(!filtering)}
-              >
-                <SlidersHorizontal />
-                Filters
-              </button>
-              {filtered && <button onClick={() => setFilters(clearFilters)}>Reset</button>}
             </div>
             {current?.content && <p className="description">{current.content}</p>}
             {page === 'Inbox' && (
@@ -422,6 +408,17 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
             )}
             {page === 'Highlights' && (
               <p className="description">Your selected accomplishments, ready for a review.</p>
+            )}
+            {filtered && (
+              <div className="actions criteria">
+                <span>
+                  {rows.length} matches {filters.from && 'from ' + displayDate(filters.from)}{' '}
+                  {filters.to && 'through ' + displayDate(filters.to)}
+                </span>
+                <button className="outline push" onClick={() => setFilters(clearFilters)}>
+                  Reset
+                </button>
+              </div>
             )}
             {filtering && (
               <div className="filters panel">
@@ -470,17 +467,18 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
               </div>
             )}
             {page === 'Timeline' && !filtered && (
-              <div className="capture">
+              <div className={'capture ' + (draft ? 'writing' : '')}>
+                <Pixel name="quill" size={30} />
                 <textarea
                   disabled={busy}
-                  rows={2}
+                  rows={1}
                   value={draft}
                   ref={capture}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') add()
                   }}
-                  placeholder="What did you accomplish today?"
+                  placeholder="What did you work on today?"
                 />
                 <div className="actions">
                   <span className="meta">
@@ -503,13 +501,13 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                 </div>
               </div>
             )}
-            {page === 'Timeline' && !filtered && (
+            {page === 'Timeline' && filtering && (
               <Overview
-                rows={rows}
+                rows={filterRows(entries, page, { ...clearFilters, project })}
                 filter={(date) => setFilters({ ...filters, from: date, to: date })}
               />
             )}
-            {rows.slice(0, limit).map(block)}
+            <JournalDays rows={rows.slice(0, limit)} projects={projects} />
             {rows.length > limit && (
               <button className="outline" onClick={() => setLimit(limit + 40)}>
                 Load more
