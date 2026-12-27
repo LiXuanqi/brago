@@ -28,6 +28,7 @@ import {
   type State,
 } from './model'
 import { Detail, EntryForm, ProjectForm } from './entry'
+import { Backfill } from './Backfill'
 import { Reports } from './reports'
 import { Almanac, MonthNav, JournalDays } from './Journal'
 import { Landscape } from './Landscape'
@@ -40,10 +41,13 @@ const views = {
   Inbox: 'mail',
   Highlights: 'star',
   Reports: 'report',
+  Backfill: 'hourglass',
 } as const
 type Page = keyof typeof views
 function Root() {
-  const [space, setSpace] = useState('')
+  const [space, setSpace] = useState(
+    () => new URLSearchParams(location.search).get('workspace') || '',
+  )
   return <Workspace key={space} alias={space} switchTo={setSpace} />
 }
 
@@ -51,7 +55,9 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
   const [state, setState] = useState<State>()
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
-  const [page, setPage] = useState<Page>('Timeline')
+  const [page, setPage] = useState<Page>(() =>
+    location.pathname.startsWith('/backfill') ? 'Backfill' : 'Timeline',
+  )
   const [filters, setFilters] = useState(clearFilters)
   const [filtering, setFiltering] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -172,6 +178,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
       if (!confirm('Change project and discard your quick entry?')) return false
       setDraft('')
     }
+    if (view !== 'Backfill' && page === 'Backfill') history.replaceState(null, '', '/')
     setPage(view)
     setProject(id)
     setFilters(clearFilters)
@@ -250,6 +257,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                 !confirm('Switch workspace and discard unsaved changes?')
               )
                 return
+              history.replaceState(null, '', '/')
               switchTo(e.target.value)
             }}
           >
@@ -328,7 +336,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
               placeholder="Search entries"
               value={filters.query}
               onChange={(e) => {
-                if (page === 'Reports' && !go('Timeline')) return
+                if ((page === 'Reports' || page === 'Backfill') && !go('Timeline')) return
                 setFilters({ ...filters, query: e.target.value })
               }}
             />
@@ -344,7 +352,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
               <kbd>/</kbd>
             )}
           </div>
-          {page !== 'Reports' && (
+          {page !== 'Reports' && page !== 'Backfill' && (
             <button
               className={'icon filter ' + (filtering || filtered ? 'selected' : '')}
               title="Filters"
@@ -368,7 +376,9 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
             ))}
           </details>
         )}
-        {page === 'Reports' ? (
+        {page === 'Backfill' ? (
+          <Backfill timeline={() => go('Timeline')} />
+        ) : page === 'Reports' ? (
           <Reports />
         ) : (
           <div className="canvas">
@@ -534,6 +544,16 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                         ? 'When an agent suggests work, it will appear here.'
                         : 'Write a line about your work. Add links, screenshots or feedback whenever you’re ready.'}
                 </p>
+                {journal && !filtered && !entries.length && (
+                  <button
+                    className="primary"
+                    style={{ marginRight: 8 }}
+                    onClick={() => go('Backfill')}
+                  >
+                    <Pixel name="hourglass" size={19} />
+                    Discover past work
+                  </button>
+                )}
                 {page === 'Timeline' && !filtered && (
                   <button className="outline" onClick={() => capture.current?.focus()}>
                     <SquarePen />

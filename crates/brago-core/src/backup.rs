@@ -15,7 +15,14 @@ use std::{
 use walkdir::WalkDir;
 
 const CONFIG: &str = ".brago/config.toml";
-const DATA: &[&str] = &["entries", "reports", "projects", "attachments"];
+const DATA: &[&str] = &[
+    "entries",
+    "reports",
+    "projects",
+    "attachments",
+    ".brago/sources",
+    ".brago/backfills",
+];
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,7 +46,32 @@ fn allowed(path: &str) -> bool {
     let Some((dir, _)) = path.split_once('/') else {
         return false;
     };
-    DATA.contains(&dir)
+    let metadata = match path.split('/').collect::<Vec<_>>().as_slice() {
+        [".brago", "sources", provider, shard, file] => {
+            provider
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+                && shard.len() == 2
+                && shard.bytes().all(|b| b.is_ascii_hexdigit())
+                && file
+                    .strip_suffix(".json")
+                    .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+        }
+        [
+            ".brago",
+            "backfills",
+            id,
+            "session.json" | "progress.json" | "import-log.jsonl",
+        ] => uuid::Uuid::parse_str(id).is_ok(),
+        [".brago", "backfills", id, "candidates", file] => {
+            uuid::Uuid::parse_str(id).is_ok()
+                && file
+                    .strip_suffix(".md")
+                    .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        }
+        _ => false,
+    };
+    (metadata || DATA.contains(&dir))
         && !path.contains(['\\', ':', '\0'])
         && path.split('/').all(|segment| {
             !segment.is_empty()
@@ -49,7 +81,7 @@ fn allowed(path: &str) -> bool {
                     Some(Component::Normal(_))
                 )
         })
-        && (dir == "attachments" || path.ends_with(".md"))
+        && (metadata || dir == "attachments" || path.ends_with(".md"))
 }
 
 impl Item {
@@ -72,7 +104,7 @@ fn metadata_bytes(config: &WorkspaceConfig) -> Result<Vec<u8>, Error> {
 }
 
 /// Capture one coherent view across participating Brago processes.
-/// Only typed workspace metadata, Markdown and attachments travel.
+/// Include only recognized metadata, session files, Markdown and attachments.
 pub fn export(store: &LocalStore) -> Result<Vec<u8>, Error> {
     let _guard = store.lock()?;
     let config = LocalStore::open(store.root())?.config;

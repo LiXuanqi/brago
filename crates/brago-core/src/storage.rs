@@ -94,7 +94,7 @@ pub fn acquire(path: &Path) -> Result<File, Error> {
     }
 }
 
-fn child(root: &Path, rel: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn child(root: &Path, rel: &Path) -> Result<PathBuf, Error> {
     let mut out = root.to_owned();
     for c in rel.components() {
         let Component::Normal(part) = c else {
@@ -108,7 +108,7 @@ fn child(root: &Path, rel: &Path) -> Result<PathBuf, Error> {
     Ok(out)
 }
 
-fn directory(root: &Path, name: &str) -> Result<PathBuf, Error> {
+pub(crate) fn directory(root: &Path, name: &str) -> Result<PathBuf, Error> {
     let path = child(root, Path::new(name))?;
     fs::create_dir_all(&path).map_err(|_| Internal)?;
     Ok(path)
@@ -116,6 +116,10 @@ fn directory(root: &Path, name: &str) -> Result<PathBuf, Error> {
 
 fn hash(data: &[u8]) -> String {
     blake3::hash(data).to_hex().to_string()
+}
+
+thread_local! {
+    static HELD: std::cell::RefCell<Vec<PathBuf>>=const {std::cell::RefCell::new(Vec::new())};
 }
 
 type Cached = HashMap<PathBuf, Versioned<Entry>>;
@@ -165,7 +169,10 @@ impl LocalStore {
             false,
         )?;
         for (name, body) in [
-            (".gitignore", ".brago/workspace.lock\n.brago/cache/\n"),
+            (
+                ".gitignore",
+                ".brago/workspace.lock\n.brago/cache/\n.brago/backfills/\n.brago/sources/\n",
+            ),
             (
                 "AGENTS.md",
                 "Use Brago MCP or CLI to record meaningful contributions as unreviewed. Preserve original entries, distinguish personal contributions and never invent metrics. Do not share private evidence.\n",
@@ -196,8 +203,45 @@ impl LocalStore {
     pub fn root(&self) -> &Path {
         &self.root
     }
-    pub fn lock(&self) -> Result<File, Error> {
-        acquire(&child(&self.root, Path::new(".brago/workspace.lock"))?)
+    pub fn lock(&self) -> Result<Option<File>, Error> {
+        if HELD.with(|held| held.borrow().contains(&self.root)) {
+            return Ok(None);
+        }
+        acquire(&child(&self.root, Path::new(".brago/workspace.lock"))?).map(Some)
+    }
+
+    /// Serialize an entire synchronous read/check/write operation. Nested calls
+    /// on this thread reuse the guard. Multi-file crash recovery belongs to callers.
+    pub fn transaction<T>(&self, operation: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+        let Some(_file) = self.lock()? else {
+            return operation();
+        };
+        struct Reset<'a>(&'a Path);
+        impl Drop for Reset<'_> {
+            fn drop(&mut self) {
+                HELD.with(|held| held.borrow_mut().retain(|path| path != self.0));
+            }
+        }
+        HELD.with(|held| held.borrow_mut().push(self.root.clone()));
+        let _reset = Reset(&self.root);
+        operation()
+    }
+
+    pub(crate) fn remove_entry(&self, id: Uuid, expected: &str) -> Result<(), Error> {
+        let _guard = self.lock()?;
+        let index = self.scan()?;
+        let (path, row) = index.entries.get(&id).ok_or(Error::EntryNotFound)?;
+        if row.revision != expected
+            || !index.warnings.is_empty()
+            || index
+                .entries
+                .values()
+                .any(|(_, r)| r.value.sources.contains(&id))
+            || hash(&fs::read(path).map_err(|_| Conflict)?) != expected
+        {
+            return Err(Conflict);
+        }
+        fs::remove_file(path).map_err(|_| Internal)
     }
     /// Check bytes on demand so a missed file event cannot hide external edits.
     /// Only changed files need YAML parsing.
@@ -373,6 +417,28 @@ impl LocalStore {
 }
 
 impl Store for LocalStore {
+    fn validate_refs(
+        &self,
+        ids: &[Uuid],
+        projects: &[String],
+        smart: bool,
+        target: Option<Uuid>,
+    ) -> Result<(), Error> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let scope = projects.iter().cloned().collect();
+        for hit in self.source_matches(ids, Some(&scope))? {
+            if smart
+                && (hit.ignored
+                    || hit.pending
+                    || hit.linked_entries.iter().any(|id| Some(*id) != target))
+            {
+                return Err(Conflict);
+            }
+        }
+        Ok(())
+    }
     fn entries(&self) -> Result<Vec<Versioned<Entry>>, Error> {
         Ok(self.scan()?.entries.into_values().map(|(_, e)| e).collect())
     }

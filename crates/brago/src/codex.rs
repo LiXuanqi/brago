@@ -58,7 +58,7 @@ pub fn choose(mode: Option<String>, machine: bool) -> Result<String, Error> {
         return Ok("manual".into());
     }
     eprintln!(
-        "Codex will have assistant access to this workspace. Choose capture mode:\n1 smart (record linked milestones automatically)\n2 suggest (ask before writing)\n3 manual (only on request) [default]"
+        "All modes can read agent-visible entries. Choose Codex access:\n1 smart (record linked milestones automatically)\n2 suggest (ask before writing)\n3 manual (only on request) [default]\n4 backfill (stage historical proposals only)"
     );
     let mut line = String::new();
     io::stdin().read_line(&mut line).map_err(|_| Internal)?;
@@ -66,6 +66,7 @@ pub fn choose(mode: Option<String>, machine: bool) -> Result<String, Error> {
         "1" | "smart" => "smart",
         "2" | "suggest" => "suggest",
         "3" | "manual" | "" => "manual",
+        "4" | "backfill" => "backfill",
         _ => return Err(InvalidInput),
     }
     .into())
@@ -143,22 +144,30 @@ pub fn configure(setup: Option<(&Path, &str)>) -> Result<Value, Error> {
             let mut block = if config {
                 let exe = env::current_exe().map_err(|_| Internal)?;
                 let command = exe.to_str().ok_or(InvalidInput)?;
-                let args = [
+                let mut args = vec![
                     "-w",
                     root.to_str().ok_or(InvalidInput)?,
                     "--agent",
                     "codex",
                     "mcp",
                     "--access",
-                    "assistant",
-                    "--capture-mode",
-                    mode,
+                    if mode == "backfill" {
+                        "backfill"
+                    } else {
+                        "assistant"
+                    },
                 ];
+                if mode != "backfill" {
+                    args.extend(["--capture-mode", mode]);
+                }
                 let body = toml::to_string(&json!({"command":command,"args":args}))
                     .map_err(|_| Internal)?;
                 format!("# brago:start\n[mcp_servers.brago]\n{body}# brago:end\n")
             } else {
                 let rule = match mode {
+                    "backfill" => {
+                        "Invoke $brago only for explicit historical requests. Stage candidates for local review. Never create or change entries directly."
+                    }
                     "smart" => {
                         "At a meaningful completed milestone, invoke $brago before the final reply. Auto-record only clear contributions in a uniquely linked repository. Skip routine work. Briefly report saves."
                     }

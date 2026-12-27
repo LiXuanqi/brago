@@ -70,6 +70,8 @@ pub struct Entry {
     #[serde(default)]
     pub sources: Vec<Uuid>,
     #[serde(default)]
+    pub source_refs: Vec<Uuid>,
+    #[serde(default)]
     pub evidence: Vec<crate::evidence::Evidence>,
     pub status: Status,
     #[serde(default)]

@@ -142,6 +142,61 @@ def smart(root):
     assert not skill.exists()
 
 
+def backfill(post, request):
+    """Two independent stdio servers and one owner HTTP server share the disk."""
+    sample = json.loads((Path(__file__).parent.parent / "fixtures/backfill.json").read_text())
+    repo = "github.com/team/payments"
+    subprocess.run([binary, "-w", "work", "project", "link", "payments",
+                    "--repository", repo], check=True)
+
+    def client(proc):
+        rpc = initialize(proc)
+        def call(name, **args):
+            r = rpc("tools/call", {"name": name, "arguments": args}, 4)
+            assert not r.get("isError"), r
+            return r["structuredContent"]
+        return call
+
+    def entries():
+        return [e["value"] for e in json.loads(request("/api/v1/state"))["entries"]
+                if "payments" in e["value"]["projects"]]
+
+    with start("--agent", "codex", "mcp", "--access", "assistant", "--capture-mode", "smart") as daily, \
+            start("--agent", "codex", "mcp", "--access", "backfill") as scan:
+        capture, stage = client(daily), client(scan)
+        initial = sample["sources"][:2]
+        capture("add_entry", repository=repo, request_id="smoke-payments",
+                projects=["payments"], date="2025-03-12", content="Original work",
+                evidence=[dict(kind="link", url=s["url"]) for s in initial])
+        before, = entries()
+        session = post("backfill/create_backfill", sample["scope"])
+        sid = session["id"]
+        assert b"<script" in request("/backfill/" + sid + "?workspace=work")
+        assert stage("get_backfill", id=sid)["scope"] == sample["scope"]
+        hits = stage("upsert_sources", sources=sample["sources"])["sources"]
+        assert [s["id"] for s in hits[:2]] == before["source_refs"]
+        item = sample["candidate"]
+        item["draft"]["source_refs"] = [s["id"] for s in hits]
+        item["draft"]["evidence"] = [dict(kind="link", source_ref=hits[i]["id"],
+                                      url=sample["sources"][i]["url"]) for i in [2, 4]]
+        stage("upsert_candidates", id=sid, candidates=[item])
+        stage("finish_backfill", id=sid)
+        assert entries() == [before]
+        preview = post("backfill/get_backfill", {"id": sid})
+        assert preview["candidates"][0]["action"] == "enrich", preview
+        args = dict(id=sid, revision=preview["revision"], keys=[item["key"]])
+        result = post("backfill/import_backfill", args)
+        assert result["results"][0]["status"] == "enriched", result
+        post("backfill/import_backfill", args)
+        after, = entries()
+        assert len(after["source_refs"]) == 5 and len(after["evidence"]) == 4
+        assert after["content"] == "Original work"
+        post("backfill/undo_backfill", dict(args, revision=result["revision"]))
+        restored, = entries()
+        for key in ["source_refs", "content", "evidence", "status"]:
+            assert restored[key] == before[key], key
+
+
 def verify(workspace):
     with start("serve", "--port", "0") as proc:
         address = proc.stderr.readline().strip().split("http://")[-1]
@@ -231,6 +286,7 @@ def verify(workspace):
         approval["review_token"] = fresh["review_token"]
         accepted = post("reports/review", approval)
         assert not post("reports/check", {"report": accepted})["issues"]
+        backfill(post, request)
 
 
 with tempfile.TemporaryDirectory() as root:

@@ -56,6 +56,8 @@ pub struct CreateEntry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub sources: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_refs: Vec<Uuid>,
     #[serde(default)]
     pub evidence: Vec<EvidenceInput>,
     pub request_id: Option<String>,
@@ -93,6 +95,20 @@ pub struct Receipt {
 
 /// Internal storage only. Compare and replace under the same workspace lock.
 pub trait Store {
+    fn validate_refs(
+        &self,
+        ids: &[Uuid],
+        projects: &[String],
+        smart: bool,
+        target: Option<Uuid>,
+    ) -> Result<(), Error> {
+        let _ = (projects, smart, target);
+        if ids.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::PermissionDenied)
+        }
+    }
     fn entries(&self) -> Result<Vec<Versioned<Entry>>, Error>;
     fn projects(&self) -> Result<Vec<Project>, Error>;
     fn load(&self, id: Uuid) -> Result<Versioned<Entry>, Error>;

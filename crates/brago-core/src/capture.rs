@@ -52,15 +52,10 @@ pub fn repository(raw: &str) -> Result<String, Error> {
 }
 
 pub fn reference(raw: &str) -> String {
-    if let Ok(u) = Url::parse(raw)
-        && u.host_str() == Some("github.com")
-        && let Some(parts) = u.path_segments()
-        && let [org, repo, "pull", n, ..] = parts.collect::<Vec<_>>().as_slice()
-        && n.parse::<u64>().is_ok()
-    {
-        return format!("https://github.com/{org}/{repo}/pull/{n}").to_ascii_lowercase();
-    }
-    raw.to_owned()
+    crate::sources::SourceInput::link(raw, vec![])
+        .ok()
+        .and_then(|s| s.url)
+        .unwrap_or_else(|| raw.to_owned())
 }
 
 #[derive(Deserialize)]
@@ -72,6 +67,8 @@ pub struct Related {
     pub keywords: Vec<String>,
     #[serde(default)]
     pub references: Vec<String>,
+    #[serde(default)]
+    pub source_refs: Vec<uuid::Uuid>,
 }
 
 impl<S: Store> Service<S> {
@@ -116,7 +113,7 @@ impl<S: Store> Service<S> {
             {
                 continue;
             }
-            let matched = e.evidence.iter().any(|ev| {
+            let matched = e.source_refs.iter().any(|id|q.source_refs.contains(id)) || e.evidence.iter().any(|ev| {
                 ev.status != Status::Dismissed
                     && (self.is_owner() || ev.access == Access::AgentAllowed)
                     && matches!(&ev.detail.material, Material::Link { url, .. } if refs.contains(&reference(url)))

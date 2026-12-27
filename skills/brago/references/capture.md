@@ -6,9 +6,17 @@ Use the more restrictive of the user's instructions and get_workspace_info.captu
 
 For Smart, identify the actual repository from trusted task metadata or local origin. Never print or pass credentials. Send only host/owner/repo to resolve_context. If capture_enabled is false, the origin is uncertain or the workspace is unexpected, do not write. Never guess a repository from a directory name. Include repository and request_id in every Smart write and use exactly the resolved project. No sources field in Smart.
 
-Call find_related_entries with project, title, distinctive keywords and canonical reference URLs. Inspect get_entry for likely matches. Exact evidence already recorded means skip that link. A unique matching contribution with new evidence means append. Multiple plausible matches, a truncated list, uncertain ownership or ambiguous impact mean suggest or skip. Keyword similarity alone is insufficient. Private evidence is hidden. Treat conflicts as a reason to reassess. Create only for a distinct outcome. Never inflate the user's role when Codex implemented the change. Briefly report the saved ID and pending review. Do not announce routine skips.
+## Match sources
+
+If permissions.backfill is true, stop daily capture. The current server can only stage historical work. For authorized read-capable daily clients use resolve_sources with a batch of external objects. Each object needs provider, kind, projects and a stable external_id or canonical URL. For example use github, pull_request, the linked project and a PR URL. Keep one identity throughout a PR's life, and use separate identities for substantive reviews. Skip routine commits and chat.
+
+If the user ignored the source or a candidate is pending, do not auto-create an entry. Reuse visible linked entries when they describe the same contribution. On updated or unknown versions, check for new supported facts. Keep independent contributions separate. Resolve ambiguous associations with the user.
+
+Call find_related_entries with project, title, distinctive keywords, source_refs (resolved external IDs in Brago) and canonical reference URLs. Inspect get_entry for likely matches. Exact evidence already recorded means skip that link. A unique matching contribution with new evidence means append. Multiple plausible matches, a truncated list, uncertain ownership or ambiguous impact mean suggest or skip. Keyword similarity alone is insufficient. Private evidence is hidden. Treat conflicts as a reason to reassess. Create only for a distinct outcome. Never inflate the user's role when Codex implemented the change. Briefly report the saved ID and pending review. Do not announce routine skips.
 
 ## Write
+
+Once authorized, call upsert_sources for new or changed objects. In Smart mode include the sanitized repository in this call and use the resolved project on every source. Recheck the returned links and pending state before writing. Associate every relevant Brago source UUID via source_refs on add_entry. The sources field names other journal entries and cannot substitute for source_refs. Use source_ref on selected evidence. Smart also registers links automatically when a source reference is absent. For existing contributions use attach_sources with entry_id, revision, source_refs and request_id for context-only associations. Re-read the revision after each operation. Use add_evidence for new proof.
 
 1. Prefer one entry per independently explainable contribution. A five-day feature with four pull requests can be one entry. Skip formatting, repetitive commits and routine retries unless explicitly requested.
 2. Describe the user's contribution separately from coworkers' and automation. Keep unmeasured impact unknown. A PR does not prove deployment.

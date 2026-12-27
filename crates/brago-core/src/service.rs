@@ -145,7 +145,7 @@ fn valid_label(s: &str) -> bool {
     !s.is_empty() && s.trim() == s && !s.chars().any(char::is_control)
 }
 
-fn normalize(input: &mut CreateEntry) -> Result<(), Error> {
+pub(crate) fn normalize(input: &mut CreateEntry) -> Result<(), Error> {
     if input.content.trim().is_empty()
         || input.title.as_deref().is_some_and(|t| !valid_label(t))
         || input.tags.iter().any(|s| !valid_label(s))
@@ -163,6 +163,11 @@ fn normalize(input: &mut CreateEntry) -> Result<(), Error> {
     input.tags.retain(|t| tags.insert(t.clone()));
     let mut sources = HashSet::new();
     input.sources.retain(|id| sources.insert(*id));
+    input
+        .source_refs
+        .extend(input.evidence.iter().filter_map(|e| e.source_ref));
+    let mut refs = HashSet::new();
+    input.source_refs.retain(|id| refs.insert(*id));
     Ok(())
 }
 
@@ -201,7 +206,7 @@ pub(crate) fn validate_ancestry<'a>(
 }
 
 impl<S: Store> Service<S> {
-    fn evidence(&self, detail: EvidenceInput) -> Result<Evidence, Error> {
+    pub(crate) fn evidence(&self, detail: EvidenceInput) -> Result<Evidence, Error> {
         let link = match &detail.material {
             Material::Link { url, .. } => Some(url),
             Material::Text { excerpt, url } => {
@@ -234,6 +239,65 @@ impl<S: Store> Service<S> {
             export: Export::ReferenceOnly,
             detail,
         })
+    }
+
+    /// Associate additional work objects without promoting them to evidence.
+    pub fn attach_sources(
+        &self,
+        entry: Uuid,
+        expected: &str,
+        refs: Vec<Uuid>,
+        request_id: &str,
+    ) -> Result<Receipt, Error> {
+        if self.profile != Profile::Assistant {
+            return Err(Error::PermissionDenied);
+        }
+        if refs.is_empty() {
+            return Err(Error::InvalidInput);
+        }
+        let mut row = self.store.load(entry)?;
+        if !self.can_read(&row.value) {
+            return Err(Error::EntryNotFound);
+        }
+        let (key, digest) = self
+            .request(Some(request_id), Some(entry), &("attach", &refs))?
+            .ok_or(Error::InvalidInput)?;
+        let receipt = |created| Receipt {
+            id: entry,
+            status: self.initial_status(),
+            created,
+        };
+        if let Some(old) = row.value.request_history.get(&key) {
+            return if old.digest == digest {
+                Ok(receipt(false))
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        if row.revision != expected {
+            return Err(Error::Conflict);
+        }
+        self.store
+            .validate_refs(&refs, &row.value.projects, self.smart_capture, Some(entry))?;
+        let before = row.value.source_refs.len();
+        for id in refs {
+            if !row.value.source_refs.contains(&id) {
+                row.value.source_refs.push(id)
+            }
+        }
+        let changed = before != row.value.source_refs.len();
+        row.value.request_history.insert(
+            key,
+            RequestRecord {
+                digest,
+                evidence_id: None,
+            },
+        );
+        if changed {
+            row.value.updated_at = Utc::now()
+        }
+        self.store.replace(&row.value, expected)?;
+        Ok(receipt(changed))
     }
 
     fn validate_sources(&self, id: Uuid, sources: &[Uuid]) -> Result<(), Error> {
@@ -379,6 +443,58 @@ impl<S: Store> Service<S> {
         } else {
             self.request(input.request_id.as_deref(), None, &input)?
         };
+        if !input.source_refs.is_empty() {
+            if self.profile == Profile::Capture {
+                return Err(Error::PermissionDenied);
+            }
+            // Replay before checking mutable links. Older Smart Capture requests
+            // hashed the original link payload without derived references.
+            if let Some((key, digest)) = &request
+                && let Some(previous) = self
+                    .store
+                    .entries()?
+                    .into_iter()
+                    .find(|row| row.value.request_history.contains_key(key))
+            {
+                if !self.in_scope(&previous.value.projects) {
+                    return Err(Error::PermissionDenied);
+                }
+                let old = &previous.value.request_history[key];
+                if old.digest != *digest {
+                    if !self.smart_capture
+                        || !previous.value.source_refs.is_empty()
+                        || input
+                            .source_refs
+                            .iter()
+                            .any(|id| !input.evidence.iter().any(|e| e.source_ref == Some(*id)))
+                    {
+                        return Err(Error::Conflict);
+                    }
+                    let mut legacy = input.clone();
+                    legacy.source_refs.clear();
+                    for ev in &mut legacy.evidence {
+                        ev.source_ref = None
+                    }
+                    if self
+                        .request(legacy.request_id.as_deref(), None, &legacy)?
+                        .is_none_or(|(_, d)| old.digest != d)
+                    {
+                        return Err(Error::Conflict);
+                    }
+                }
+                return Ok(Receipt {
+                    id: previous.value.id,
+                    status: self.initial_status(),
+                    created: false,
+                });
+            }
+            self.store.validate_refs(
+                &input.source_refs,
+                &input.projects,
+                self.smart_capture,
+                None,
+            )?;
+        }
         let date = input.date.unwrap_or_else(|| Local::now().date_naive());
         if input.end_date.is_some_and(|end| end < date) {
             return Err(Error::InvalidInput);
@@ -398,6 +514,7 @@ impl<S: Store> Service<S> {
             content: input.content,
             projects: input.projects,
             tags: input.tags,
+            source_refs: input.source_refs,
             sources: input.sources,
             status: self.initial_status(),
             highlight,
@@ -557,7 +674,20 @@ impl<S: Store> Journal for Service<S> {
             && let Some(old) = row.value.request_history.get(key)
         {
             if old.digest != *digest {
-                return Err(Error::Conflict);
+                let mut legacy = input.clone();
+                legacy.source_ref = None;
+                if !self.smart_capture
+                    || !row
+                        .value
+                        .evidence
+                        .iter()
+                        .any(|ev| Some(ev.id) == old.evidence_id && ev.detail.source_ref.is_none())
+                    || self
+                        .request(request_id, Some(entry), &legacy)?
+                        .is_none_or(|(_, d)| old.digest != d)
+                {
+                    return Err(Error::Conflict);
+                }
             }
             return Ok(Receipt {
                 id: old.evidence_id.ok_or(Error::Internal)?,
@@ -567,6 +697,26 @@ impl<S: Store> Journal for Service<S> {
         }
         if row.revision != expected {
             return Err(Error::Conflict);
+        }
+        if let Some(id) = input.source_ref {
+            self.store.validate_refs(
+                &[id],
+                &row.value.projects,
+                self.smart_capture,
+                Some(entry),
+            )?;
+            if self.smart_capture
+                && row
+                    .value
+                    .evidence
+                    .iter()
+                    .any(|ev| ev.detail.source_ref == Some(id))
+            {
+                return Err(Error::Conflict);
+            }
+            if !row.value.source_refs.contains(&id) {
+                row.value.source_refs.push(id);
+            }
         }
         let evidence = self.evidence(input)?;
         self.reserve_links(&mut row.value, std::slice::from_ref(&evidence))?;

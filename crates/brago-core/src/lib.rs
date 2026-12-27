@@ -1,5 +1,6 @@
 //! Domain types and application ports shared by all Brago adapters.
 
+pub mod backfill;
 pub mod backup;
 pub mod capture;
 pub mod entry;
@@ -8,4 +9,5 @@ pub mod ports;
 pub mod report;
 pub mod reviews;
 pub mod service;
+pub mod sources;
 pub mod storage;
