@@ -390,6 +390,7 @@ impl LocalStore {
         Ok(format!("{dir}/{name}"))
     }
     fn write_new(&self, e: &Entry) -> Result<(), Error> {
+        self.validate_links(&e.collaborators)?;
         let dir = directory(&self.root, &format!("entries/{}", e.date.year()))?;
         let slug = e
             .title
@@ -417,6 +418,13 @@ impl LocalStore {
 }
 
 impl Store for LocalStore {
+    fn person_name(&self, id: Uuid) -> Result<String, Error> {
+        self.people(&mut vec![])?
+            .into_iter()
+            .find(|p| p.value.id == id)
+            .map(|p| p.value.name)
+            .ok_or(InvalidInput)
+    }
     fn validate_refs(
         &self,
         ids: &[Uuid],
@@ -482,6 +490,9 @@ impl Store for LocalStore {
         let (path, old) = entries.get(&e.id).ok_or(Error::EntryNotFound)?;
         if old.revision != expected {
             return Err(Conflict);
+        }
+        if old.value.collaborators != e.collaborators {
+            self.validate_links(&e.collaborators)?;
         }
         // Compare new link reservations under the same lock as insertion.
         for key in e

@@ -207,6 +207,9 @@ enum ReportCmd {
         to: NaiveDate,
         #[arg(long)]
         promotion: bool,
+        /// Draft a peer review from this person's contribution notes.
+        #[arg(long, conflicts_with = "promotion")]
+        peer: Option<Uuid>,
         #[arg(long)]
         title: Option<String>,
         #[arg(long)]
@@ -349,6 +352,7 @@ fn add(api: &Api, args: Add) -> Result<Value, Error> {
             end_date: args.end_date,
             projects: args.project,
             tags: args.tag,
+            collaborators: None,
             source_refs: vec![],
             sources: args
                 .source
@@ -554,6 +558,7 @@ fn record(api: &Api, cmd: Cmd) -> Result<Value, Error> {
                     title: e.title,
                     projects: e.projects,
                     tags: e.tags,
+                    collaborators: None,
                     source_refs: e.source_refs,
                     sources: e.sources,
                     date: Some(e.date),
@@ -657,6 +662,7 @@ fn record(api: &Api, cmd: Cmd) -> Result<Value, Error> {
             from,
             to,
             promotion,
+            peer,
             title,
             entry,
         }) => {
@@ -664,7 +670,9 @@ fn record(api: &Api, cmd: Cmd) -> Result<Value, Error> {
                 .iter()
                 .map(|id| resolve(api, id))
                 .collect::<Result<_, _>>()?;
-            let purpose = if promotion {
+            let purpose = if peer.is_some() {
+                Purpose::PeerReview
+            } else if promotion {
                 Purpose::PromotionPacket
             } else {
                 Purpose::SelfReview
@@ -672,6 +680,7 @@ fn record(api: &Api, cmd: Cmd) -> Result<Value, Error> {
             let r = reviews::generate(
                 store,
                 reviews::Generate {
+                    peer_id: peer,
                     from,
                     to,
                     purpose,

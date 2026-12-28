@@ -368,3 +368,153 @@ fn link_only_candidate_registers_source_and_owner_rescan_skips_private_proof() {
     assert_eq!(owner["candidates"][0]["action"], "skip");
     assert_eq!(owner["candidates"][0]["selected"], false);
 }
+
+#[test]
+fn participants_match_privately_and_only_approved_notes_import() {
+    let (_dir, store, f) = setup();
+    let maya:brago_core::people::Person=serde_json::from_value(json!({"name":"Maya Chen","identities":[{"provider":"github","value":"123"},{"provider":"email","value":"private@example.org"}]})).unwrap();
+    store.save_person(&maya, None).unwrap();
+    let inputs: Vec<_> = serde_json::from_value(f["sources"].clone()).unwrap();
+    let refs: Vec<_> = store
+        .resolve_sources(&inputs, Some("backfill"), None)
+        .unwrap()
+        .iter()
+        .map(|x| x.id.unwrap())
+        .collect();
+    let mut c = f["candidate"].clone();
+    c["draft"]["source_refs"] = json!([refs[0], refs[4]]);
+    c["participants"] = json!([
+    {"source_ref":refs[0],"account":{"provider":"github","value":"123","handle":"maya"},"role":"reviewer","contribution":"Checked retry handling."},
+    {"source_ref":refs[4],"account":{"provider":"slack","value":"U123","workspace":"T1"},"name":"Maya Chen","role":"feedback","contribution":"Unapproved note."}
+    ]);
+    let visible = ready(&store, &f, json!([c]));
+    assert!(visible.get("accounts").is_none());
+    assert!(!visible.to_string().contains("private@example.org"));
+    let s = invoke(&store, None, "get_backfill", json!({"id":visible["id"]})).unwrap();
+    let keys = &s["candidates"][0]["account_keys"];
+    let github = keys[0].as_str().unwrap();
+    let slack = keys[1].as_str().unwrap();
+    assert_eq!(s["accounts"][github]["matched"], json!(maya.id));
+    assert!(s["accounts"][slack]["matched"].is_null());
+    assert_eq!(s["accounts"][slack]["suggestions"], json!([maya.id]));
+    let cmd = |s: &Value, index: usize| json!({"id":s["id"],"revision":s["revision"],"key":"pay-42","index":index,"person":maya.id,"text":"Maya caught an edge case."});
+    assert_eq!(
+        invoke(&store, None, "review_participant", cmd(&s, 1)),
+        Err(Error::Conflict)
+    );
+    let agent = Service::new(
+        store.clone(),
+        Actor::Agent {
+            name: "test".into(),
+        },
+        Profile::ReadOnly,
+    );
+    assert_eq!(
+        invoke(&store, Some(&agent), "review_participant", cmd(&s, 0)),
+        Err(Error::PermissionDenied)
+    );
+    let approved = invoke(&store, None, "review_participant", cmd(&s, 0)).unwrap();
+    assert_eq!(
+        invoke(&store, None, "review_participant", cmd(&s, 0)),
+        Err(Error::Conflict)
+    );
+    let redacted = invoke(&store, Some(&agent), "get_backfill", json!({"id":s["id"]})).unwrap();
+    assert!(!redacted.to_string().contains("edge case"));
+    let assigned = invoke(
+        &store,
+        None,
+        "review_participant",
+        json!({"id":s["id"],"revision":approved["revision"],"account":slack,"assign":maya.id}),
+    )
+    .unwrap();
+    assert_eq!(assigned["accounts"][slack]["matched"], json!(maya.id));
+    let both = invoke(&store, None, "review_participant", cmd(&assigned, 1)).unwrap();
+    let ignored = invoke(
+        &store,
+        None,
+        "review_participant",
+        json!({"id":s["id"],"revision":both["revision"],"account":slack,"ignore":true}),
+    )
+    .unwrap();
+    let imported = invoke(&store, None, "import_backfill", approval(&ignored)).unwrap();
+    let entry = store.entries().unwrap().remove(0).value;
+    assert_eq!(entry.status, Status::Unreviewed);
+    assert_eq!(entry.collaborators.len(), 1);
+    assert_eq!(entry.collaborators[0].person, maya.id);
+    assert_eq!(
+        entry.collaborators[0].contribution,
+        "Maya caught an edge case."
+    );
+    assert_eq!(entry.collaborators[0].source_refs, [refs[0]]);
+    assert_eq!(entry.collaborators[0].roles, ["reviewer"]);
+    invoke(&store, None, "undo_backfill", approval(&imported)).unwrap();
+    assert!(store.entries().unwrap().is_empty());
+}
+
+#[test]
+fn enrich_and_undo_preserve_existing_contributions() {
+    let (_dir, store, f) = setup();
+    let maya: brago_core::people::Person = serde_json::from_value(
+        json!({"name":"Maya","identities":[{"provider":"github","value":"123"}]}),
+    )
+    .unwrap();
+    store.save_person(&maya, None).unwrap();
+    let inputs: Vec<_> = serde_json::from_value(f["sources"].clone()).unwrap();
+    let source = store
+        .resolve_sources(&inputs, Some("backfill"), None)
+        .unwrap()[0]
+        .id
+        .unwrap();
+    let mut draft = f["candidate"]["draft"].clone();
+    draft["collaborators"] = json!([{"person":maya.id,"contribution":"Original"}]);
+    let owner = Service::owner(store.clone());
+    let id = owner
+        .create(serde_json::from_value(draft).unwrap())
+        .unwrap()
+        .id;
+    let mut c = f["candidate"].clone();
+    c["draft"]["source_refs"] = json!([source]);
+    c["target_entry"] = json!(id);
+    c["action"] = json!("enrich");
+    c["participants"] = json!([{"source_ref":source,"account":{"provider":"github","value":"123"},"role":"reviewer","contribution":"Additional"}]);
+    let s = ready(&store, &f, json!([c]));
+    let s=invoke(&store,None,"review_participant",json!({"id":s["id"],"revision":s["revision"],"key":"pay-42","index":0,"person":maya.id,"text":"Additional"})).unwrap();
+    let imported = invoke(&store, None, "import_backfill", approval(&s)).unwrap();
+    assert_eq!(imported["results"][0]["status"], "enriched");
+    let e = store.load(id).unwrap().value;
+    assert_eq!(e.status, Status::Confirmed);
+    assert_eq!(e.collaborators[0].contribution, "Original\nAdditional");
+    let undone = invoke(&store, None, "undo_backfill", approval(&imported)).unwrap();
+    assert_eq!(undone["results"][0]["status"], "undone");
+    let e = store.load(id).unwrap().value;
+    assert!(e.source_refs.is_empty());
+    assert_eq!(e.collaborators[0].contribution, "Original");
+    assert!(e.collaborators[0].source_refs.is_empty());
+}
+
+#[test]
+fn participant_sources_must_belong_to_the_candidate_and_provider() {
+    let (_dir, store, f) = setup();
+    let inputs: Vec<_> = serde_json::from_value(f["sources"].clone()).unwrap();
+    let refs = store
+        .resolve_sources(&inputs, Some("backfill"), None)
+        .unwrap();
+    let mut c = f["candidate"].clone();
+    c["draft"]["source_refs"] = json!([refs[0].id]);
+    c["participants"] = json!([{"source_ref":refs[4].id,"account":{"provider":"slack","workspace":"T100","value":"U200"},"role":"feedback","contribution":"Tested rollout."}]);
+    let s = create(&store, &f);
+    let stage = |c: &Value| {
+        invoke(
+            &store,
+            None,
+            "upsert_candidates",
+            json!({"id":s["id"],"revision":s["revision"],"candidates":[c]}),
+        )
+    };
+    assert_eq!(stage(&c), Err(Error::InvalidInput));
+    c["participants"][0]["source_ref"] = json!(refs[0].id);
+    assert_eq!(stage(&c), Err(Error::InvalidInput));
+    c["participants"] = json!([]);
+    c["draft"]["collaborators"] = json!([{"person":Uuid::now_v7()}]);
+    assert_eq!(stage(&c), Err(Error::InvalidInput));
+}

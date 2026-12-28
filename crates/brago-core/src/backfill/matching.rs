@@ -48,6 +48,11 @@ pub(super) fn validate(store: &LocalStore, s: &Session, c: &mut Candidate) -> Re
         || start > s.scope.to
         || end < s.scope.from
         || !draft.sources.is_empty()
+        || draft.collaborators.is_some()
+        || c.participants.len() > 100
+        || c.participants
+            .iter()
+            .any(|p| !draft.source_refs.contains(&p.source_ref))
     {
         return Err(InvalidInput);
     }
@@ -89,6 +94,13 @@ pub(super) fn associations(
                         ))
             }) {
                 return Err(PermissionDenied);
+            }
+            for p in c
+                .participants
+                .iter()
+                .filter(|p| Some(p.source_ref) == found.id)
+            {
+                p.validate(provider)?;
             }
             hits.extend(found.linked_entries);
             ignored |= found.ignored;
@@ -232,11 +244,11 @@ pub(super) fn upsert(
             {
                 c.action = "review".into();
                 c.match_reasons.push("Project or revision differs".into());
-            } else if c
-                .draft
-                .source_refs
-                .iter()
-                .all(|r| row.value.source_refs.contains(r))
+            } else if c.participants.is_empty()
+                && c.draft
+                    .source_refs
+                    .iter()
+                    .all(|r| row.value.source_refs.contains(r))
                 && c.draft.evidence.iter().all(|ev| {
                     ev.source_ref.is_some()
                         && row.value.evidence.iter().any(|old| {
@@ -260,6 +272,13 @@ pub(super) fn upsert(
         c.selected = false
     }
     if manual {
+        if previous.is_some_and(|old| {
+            json!(old.participants) != json!(c.participants)
+                || old.target_entry != c.target_entry
+                || old.action != c.action
+        }) {
+            s.approved.remove(&c.key);
+        }
         s.edited.insert(c.key.clone());
     }
     s.matches.insert(c.key.clone(), hits);

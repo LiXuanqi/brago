@@ -19,6 +19,35 @@ Start with a representative month. Search within scope by provider and calendar 
 - Use one github pull_request across its entire lifetime. Use github review for substantive reviews. Use slack thread for discussions, slack message for standalone feedback, linear issue for tickets or google document for Docs. Skip routine replies and commits with an associated PR.
 - Ignore user-suppressed sources. Reuse existing links for unchanged objects. Check updates and unknown versions before inferring change. Use upsert_sources for authorized discoveries and updates. Save returned UUIDs, not external IDs, in source_refs. Do not overwrite pending work in another session.
 
+## Discover GitHub and Slack collaborators
+
+During authorized discovery, inspect the PR author, substantive reviews, comments and co-authorship, plus relevant Slack thread replies or feedback. Omit the owner's accounts, bots, reactions, passive mentions and routine acknowledgements. Never infer credit from attendance or a merge alone. Skip unattributable actions. Use only public or authorized profile fields already available within scope. Do not fetch a directory or search personal emails.
+
+For each distinct action, include a participant on the candidate alongside its draft. Use the registered UUID of a GitHub or Slack source in that draft's source_refs. Keep a concise factual note about what this person did, distinct from the owner's contribution. Never include performance judgments or raw conversations. Preserve observations across retries when replacing the same candidate. Register the relevant source even for enrichment where only a new collaborator was discovered.
+
+```json
+{
+  "participants": [
+    {
+      "source_ref": "0195a807-7e12-7ab3-89cd-123456789101",
+      "account": {"provider":"github","value":"812321","handle":"mayac"},
+      "name": "Maya Chen",
+      "role": "reviewer",
+      "contribution": "Maya identified a duplicate refund path during review."
+    },
+    {
+      "source_ref": "0195a807-7e12-7ab3-89cd-123456789102",
+      "account": {"provider":"slack","workspace":"TDEMO","value":"U01901","handle":"akim"},
+      "name": "Alex Kim",
+      "role": "respondent",
+      "contribution": "Alex documented when to pause the pilot."
+    }
+  ]
+}
+```
+
+Replace all examples with actual data. GitHub roles are author, coauthor, reviewer or commenter. Slack roles are author, respondent or feedback. Supply the numeric GitHub account ID as a string or the Slack member ID and workspace ID. When only a handle is available use an empty value and supply the handle without @. Slack always requires the workspace ID. Include optional name and email only when supplied by the authorized source, never guessed. Brago resolves these identities locally. Never send internal person IDs, approvals, or draft.collaborators. Leave unmatched accounts to the owner. Continue scanning when participant information is unavailable and mention coverage gaps.
+
 ## Stage, checkpoint and finish
 
 Group across months by project and independently explainable contribution. Use find_related_entries and get_entry to assess visible matches. Private evidence may be hidden. Never infer exact duplicates from similar titles alone.

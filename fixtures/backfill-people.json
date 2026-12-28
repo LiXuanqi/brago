@@ -1,0 +1,32 @@
+{
+  "scope":{"from":"2026-12-01","to":"2026-12-28","timezone":"UTC","providers":["github","slack"],"projects":["payments","dashboard","platform"],"context":"Synthetic preview · GitHub demo/checkout and Slack #launch. All people and events are fictional."},
+  "sources":[
+    {"provider":"github","kind":"pull_request","external_id":"demo/checkout#742","title":"PR #742 · Guard against duplicate refunds","projects":["payments"]},
+    {"provider":"slack","kind":"thread","external_id":"TDEMO:CLAUNCH:117","title":"#launch · Refund pilot readiness","projects":["payments"]},
+    {"provider":"github","kind":"pull_request","external_id":"demo/checkout#754","title":"PR #754 · Explain pending transfers","projects":["dashboard"]},
+    {"provider":"slack","kind":"thread","external_id":"TDEMO:CLAUNCH:121","title":"#launch · Transfer status feedback","projects":["dashboard"]},
+    {"provider":"github","kind":"pull_request","external_id":"demo/checkout#765","title":"PR #765 · Replay interrupted jobs","projects":["platform"]},
+    {"provider":"slack","kind":"thread","external_id":"TDEMO:CLAUNCH:132","title":"#launch · Duplicate charge investigation","projects":["payments"]}
+  ],
+  "candidates":[
+    {"key":"refund-guard","action":"create","draft":{"date":"2026-12-09","title":"Protected refunds during retries","content":"I added a refund key that survives worker restarts and tested a partial rollout with support.","projects":["payments"],"source_refs":[0,1]},
+      "participants":[
+        {"source_ref":0,"account":{"provider":"github","value":"812321","handle":"mayac"},"name":"Maya Chen","role":"reviewer","contribution":"Maya found a restart path that could issue the same refund twice and proposed a regression test."},
+        {"source_ref":1,"account":{"provider":"slack","workspace":"TDEMO","value":"U01901","handle":"akim"},"name":"Alex Kim","role":"respondent","contribution":"Alex wrote a stop condition for the refund pilot and coordinated the handoff to support."}
+      ]},
+    {"key":"transfer-copy","action":"create","draft":{"date":"2026-12-16","title":"Clarified pending transfer states","content":"I added a pending state to the account overview and validated the copy with the support team.","projects":["dashboard"],"source_refs":[2,3]},
+      "participants":[
+        {"source_ref":2,"account":{"provider":"github","value":"98473","handle":"priya-design"},"name":"Priya Shah","role":"reviewer","contribution":"Priya replaced the word failed with pending for transfers still awaiting bank confirmation."},
+        {"source_ref":3,"account":{"provider":"slack","workspace":"TDEMO","value":"U8821","handle":"jules"},"name":"Jules Rivera","role":"feedback","contribution":"Jules brought three support examples to the copy review and tested the new labels with agents."}
+      ]},
+    {"key":"job-replay","action":"create","draft":{"date":"2026-12-21","title":"Replayed interrupted jobs safely","content":"I built a dry run for the replay tool and walked the on-call rotation through recovery.","projects":["platform"],"source_refs":[4]},
+      "participants":[
+        {"source_ref":4,"account":{"provider":"github","value":"812321","handle":"mayac"},"name":"Maya Chen","role":"reviewer","contribution":"Maya requested a dry run that lists the affected jobs before a replay starts."},
+        {"source_ref":4,"account":{"provider":"github","value":"98900","handle":"alex-tools"},"name":"Alex Kim","email":"akim@example.org","role":"coauthor","contribution":"Alex added a summary of skipped jobs so responders could check the replay."}
+      ]},
+    {"key":"charge-retro","action":"create","draft":{"date":"2026-12-28","title":"Prevented duplicate checkout charges","content":"I verified the race fix against the replay set and documented the release decision.","projects":["payments"],"source_refs":[5]},
+      "participants":[
+        {"source_ref":5,"account":{"provider":"slack","workspace":"TDEMO","value":"U8821","handle":"jules"},"name":"Jules Rivera","role":"respondent","contribution":"Jules compared duplicate-charge tickets with the replay logs and identified the affected checkout path."}
+      ]}
+  ]
+}

@@ -22,6 +22,7 @@ export function exportPolicy(ev: Evidence) {
 }
 
 export type Entry = {
+  collaborators?: Collaborator[]
   id: string
   date: string
   end_date?: string
@@ -43,7 +44,8 @@ export type Report = {
   id: string
   version: number
   title: string
-  purpose: 'self_review' | 'promotion_packet'
+  purpose: 'self_review' | 'promotion_packet' | 'peer_review'
+  peer_id?: string
   from: string
   to: string
   content: string
@@ -58,6 +60,8 @@ export type Project = {
   status?: string
 }
 export type State = {
+  collaborator_sources?: { id: string; title?: string; url?: string; provider: string }[]
+  people: Versioned<Person>[]
   workspace: string
   workspaces: string[]
   entries: Row[]
@@ -186,4 +190,40 @@ export function monthAt(date: string, offset = 0) {
       (_, i) => day(start).slice(0, 8) + String(i + 1).padStart(2, '0'),
     ),
   }
+}
+
+export type Identity = {
+  provider: 'email' | 'github' | 'slack'
+  value: string
+  handle: string
+  workspace: string
+}
+export type Person = {
+  id: string
+  name: string
+  aliases: string[]
+  identities: Identity[]
+  content: string
+}
+export type Collaborator = {
+  person: string
+  contribution: string
+  roles?: string[]
+  source_refs?: string[]
+}
+
+export function matchesPerson(p: Person, query: string) {
+  const q = query.trim().toLowerCase().replace(/^@/, '')
+  return [
+    p.name,
+    ...p.aliases,
+    ...p.identities.flatMap((i) => [i.value, i.handle, i.workspace]),
+  ].some((s) => s.toLowerCase().includes(q))
+}
+export function personLabel(p: Person) {
+  const account = p.identities.find((i) => i.provider === 'email') || p.identities[0]
+  return p.name + ' · ' + (account?.value || account?.handle || p.id.slice(-8))
+}
+export function contribution(e: Entry, id: string) {
+  return e.collaborators?.find((c) => c.person === id)?.contribution.trim()
 }

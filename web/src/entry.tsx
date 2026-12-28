@@ -29,6 +29,7 @@ import {
   type Project,
   type Entry,
 } from './model'
+import { Collaborators } from './People'
 import { Modal, Dot } from './ui'
 
 type Closeable = { close: () => void }
@@ -41,6 +42,7 @@ export function EntryForm({
 }: { onCreated?: () => void; row?: Row; seed?: string; project?: string } & Closeable) {
   const { state, busy, run, update, open } = useJournal()
   const e = row?.value
+  const [links, setLinks] = useState(e?.collaborators || [])
   const [sources, setSources] = useState<string[]>(e?.sources || [])
   const [body, setBody] = useState(e?.content ?? seed)
   const [star, setStar] = useState(false)
@@ -55,6 +57,7 @@ export function EntryForm({
       end_date: get('end_date') || null,
       projects: split(get('projects')),
       tags: split(get('tags')),
+      collaborators: links,
       sources,
     }
     void run(
@@ -117,6 +120,7 @@ export function EntryForm({
             <input name="tags" defaultValue={e?.tags.join(', ')} placeholder="leadership, design" />
           </label>
         </div>
+        <Collaborators links={links} setLinks={setLinks} />
         <datalist id="project-list">
           {projectList(state).map((p) => (
             <option key={p.id} value={p.id} />
@@ -138,7 +142,11 @@ export function EntryForm({
           </select>
         </label>
         {sources.map((id) => (
-          <button type="button" key={id} onClick={() => setSources(sources.filter((s) => s !== id))}>
+          <button
+            type="button"
+            key={id}
+            onClick={() => setSources(sources.filter((s) => s !== id))}
+          >
             <X />
             {entries.find((x) => x.id === id)?.title || id}
           </button>
@@ -341,12 +349,14 @@ function AddEvidence({ row, close }: { row: Row } & Closeable) {
         <fieldset>
           <legend>Supports</legend>
           <div className="actions">
-            {['context', 'contribution', 'impact', 'feedback', 'collaboration', 'decision'].map((s) => (
-              <label key={s} className="check">
-                <input type="checkbox" name="supports" value={s} />
-                {s}
-              </label>
-            ))}
+            {['context', 'contribution', 'impact', 'feedback', 'collaboration', 'decision'].map(
+              (s) => (
+                <label key={s} className="check">
+                  <input type="checkbox" name="supports" value={s} />
+                  {s}
+                </label>
+              ),
+            )}
           </div>
         </fieldset>
         <div className="actions">
@@ -377,7 +387,8 @@ export function EvidenceView({
   const Icon = kinds[ev.kind]
   const url = safeURL(ev.url)
   const path =
-    ev.path && endpoint(state.workspace, 'attachments', { path: ev.path, ...(digest && { digest }) })
+    ev.path &&
+    endpoint(state.workspace, 'attachments', { path: ev.path, ...(digest && { digest }) })
   const share = (access: string, policy: string) =>
     run(
       () => update(row, 'share_evidence', { evidence_id: ev.id, access, export: policy }),
@@ -420,7 +431,8 @@ export function EvidenceView({
                 disabled={busy}
                 onClick={() =>
                   run(
-                    () => update(row, 'review_evidence', { evidence_id: ev.id, status: 'confirmed' }),
+                    () =>
+                      update(row, 'review_evidence', { evidence_id: ev.id, status: 'confirmed' }),
                     'Evidence confirmed',
                   )
                 }
@@ -434,7 +446,8 @@ export function EvidenceView({
                 disabled={busy}
                 onClick={() =>
                   run(
-                    () => update(row, 'review_evidence', { evidence_id: ev.id, status: 'dismissed' }),
+                    () =>
+                      update(row, 'review_evidence', { evidence_id: ev.id, status: 'dismissed' }),
                     'Evidence dismissed',
                   )
                 }
@@ -453,7 +466,9 @@ export function EvidenceView({
                 type="checkbox"
                 disabled={busy}
                 checked={ev.access === 'agent_allowed'}
-                onChange={(e) => share(e.target.checked ? 'agent_allowed' : 'private', exportPolicy(ev))}
+                onChange={(e) =>
+                  share(e.target.checked ? 'agent_allowed' : 'private', exportPolicy(ev))
+                }
               />
               Allow authorized agents to read
             </label>
@@ -508,9 +523,34 @@ export function Detail({ row, close }: { row: Row } & Closeable) {
       <div className="detail">
         <div className="meta">
           {displayDate(e.date)}
-          {e.end_date ? ' – ' + displayDate(e.end_date) : ''} · {e.created_by.name || 'You'} · {e.status}
+          {e.end_date ? ' – ' + displayDate(e.end_date) : ''} · {e.created_by.name || 'You'} ·{' '}
+          {e.status}
         </div>
         <h1>{heading(e)}</h1>
+        {e.collaborators?.map((c) => (
+          <div key={c.person}>
+            <strong>
+              {state.people.find((p) => p.value.id === c.person)?.value.name || c.person}
+            </strong>
+            {c.roles?.length ? <small>{c.roles.join(' · ')}</small> : null}
+            <p className="prose">{c.contribution}</p>
+            {c.source_refs?.map((id) => {
+              const src = state.collaborator_sources?.find((r) => r.id === id)
+              const name = src?.title || src?.provider || 'Source unavailable'
+              return (
+                <small key={id}>
+                  {safeURL(src?.url) ? (
+                    <a href={src?.url} target="_blank" rel="noreferrer">
+                      {name}
+                    </a>
+                  ) : (
+                    name
+                  )}
+                </small>
+              )
+            })}
+          </div>
+        ))}
         <div className="meta">
           {e.projects.map((id) => (
             <span key={id}>
@@ -533,7 +573,10 @@ export function Detail({ row, close }: { row: Row } & Closeable) {
               disabled={busy}
               onClick={() => act(e.highlight ? 'unhighlight' : 'highlight')}
             >
-              <Star className={e.highlight ? 'star' : ''} fill={e.highlight ? 'currentColor' : 'none'} />
+              <Star
+                className={e.highlight ? 'star' : ''}
+                fill={e.highlight ? 'currentColor' : 'none'}
+              />
               {e.highlight ? 'Unhighlight' : 'Highlight'}
             </button>
           ) : (

@@ -39,6 +39,25 @@ brago -w work export REPORT_ID > review.md
 
 Use dates covering your confirmed work. Reports use offline templates and put highlights first. Export omits evidence by default. With `--include-evidence`, only eligible evidence with an explicit export policy can appear. Sharing an image excerpt and sharing the full image are separate choices. Older `embed` grants on images with a caption export only the caption. If the source changes while you are reviewing it, check the latest version before approval. Check prose for private details and verify metrics yourself. Brago does not fetch PRs, Slack messages or remote images.
 
+## People and peer reviews
+
+In **People**, add a teammate and link their email addresses, GitHub accounts and Slack workspace identities. Search by name, alias, handle or account ID. A handle alone is a search hint. Brago checks for duplicate emails, GitHub IDs and Slack workspace/member pairs on save. Direct entry linking and backfill matching work offline once source data is available.
+
+In **New entry** or **Edit**, choose a teammate under **Collaborators**. Write what you observed in their contribution note. Leave it blank to record participation only. Profiles live in `people/<uuid>.md`. Entries reference the UUID so account changes preserve the history.
+
+Open a teammate in **People**, choose **Create peer review**, then select a period and activities. The draft collects that person's notes from confirmed entries with a citation per activity. Edit the wording, check the sources and preview the Markdown. Changing a cited note requires another check. Store these private notes and backups carefully. They are plaintext.
+
+To preview the workflow with synthetic December 2026 records, run the following after building with the UI. Use the December 2026 date range in Reports.
+
+```sh
+demo=$(mktemp -d)
+cp -R fixtures/peer-review "$demo/work"
+cargo run --locked -p brago-core --example people_preview -- "$demo/work"
+BRAGO_CONFIG_DIR="$demo/config" ./target/release/brago -w "$demo/work" serve --port 4821
+```
+
+For a CLI draft, use `brago -w work report create --peer PERSON_UUID --from 2026-01-01 --to 2026-12-31`.
+
 ## Connect an agent
 
 ### Codex Smart Capture
@@ -69,7 +88,9 @@ brago -w work serve
 
 1. Open **Backfill** and choose the date range, timezone, providers and projects. Include allowed repositories, channel names, account aliases and exclusions. Copy the session prompt into Codex. Alternatively ask Codex to start a session and open its local review link.
 2. Codex uses [the backfill skill](skills/brago/references/backfill.md) and available authorized connectors. It can read granted entries, register sources and stage proposals. Only the local owner can import. Check source coverage for missing months or permissions. Pause or resume in the browser and give Codex the same session prompt if a run stops.
-3. Review the proposed records. **Create** adds an unreviewed entry. **Enrich** keeps the original text and status, adding source references and unreviewed evidence. Resolve ambiguous matches or skip them. Select **Review import** to check the totals before approval. Undo protects records changed since import.
+3. For GitHub and Slack scans, review **People**. Brago groups observations by account, matches known IDs and unique emails, and suggests names or handles. A Slack account is scoped to its workspace. Use **Link account** or **Create person** to save a directory change immediately, **Use for this scan** to avoid a persistent change, or **Ignore for scan** to exclude an account. Directory changes are separate from import and can be edited in People.
+4. Check the source and wording of each proposed collaborator contribution and choose **Approve note**. Unresolved and unapproved notes stay out of the journal. Only approved notes are added to selected activities. New entries still require confirmation before they can appear in a peer review. Undo restores the previous collaborator notes on unchanged entries.
+5. Review the proposed records. **Create** adds an unreviewed entry. **Enrich** keeps the original text and status, adding source references and unreviewed evidence. Resolve ambiguous matches or skip them. Select **Review import** to check the totals before approval. Undo protects records changed since import.
 4. Restore daily mode with `brago -w work setup codex --mode smart` (or `manual` or `suggest`) and restart Codex. Backfill mode replaces the managed daily grant while active. Separately configured MCP servers or direct filesystem access are outside this boundary.
 
 Source records are scoped to one workspace. Use stable provider IDs and canonical links. A PR and its Files view map to the same source. A substantive review may have its own identity. Entry `sources` still refers to other entries, `source_refs` tracks the external objects used to group work, and optional evidence `source_ref` identifies the object behind one proof. A source reference is visible to agents with access to the associated project and entry. Evidence content remains subject to its own access and export rules. Existing Markdown needs no bulk migration.

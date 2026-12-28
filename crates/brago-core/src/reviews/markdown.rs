@@ -110,7 +110,13 @@ pub fn render(
     let mut labels = HashMap::new();
     let mut cited = HashSet::new();
     for citation in &report.citations {
-        let (entry, current) = resolve(store, &selected, citation, texts[&citation.id])?;
+        let (entry, current) = resolve(
+            report.peer_id,
+            store,
+            &selected,
+            citation,
+            texts[&citation.id],
+        )?;
         cited.insert(entry.id);
         if !citation.matches_review(&current) {
             return Err(Error::Conflict);

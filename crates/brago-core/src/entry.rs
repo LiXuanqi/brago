@@ -68,6 +68,8 @@ pub struct Entry {
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
+    pub collaborators: Vec<crate::people::Collaborator>,
+    #[serde(default)]
     pub sources: Vec<Uuid>,
     #[serde(default)]
     pub source_refs: Vec<Uuid>,

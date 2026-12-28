@@ -22,6 +22,8 @@ use uuid::Uuid;
 pub struct Generate {
     #[serde(default = "self_review")]
     pub purpose: Purpose,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_id: Option<Uuid>,
     pub from: NaiveDate,
     pub to: NaiveDate,
     /// Empty means all confirmed records overlapping the selected period.
@@ -64,7 +66,17 @@ fn evidence_for(entry: &Entry, id: Uuid) -> Result<&Evidence, Error> {
     Ok(ev)
 }
 
+fn contribution(entry: &Entry, person: Uuid) -> Option<&str> {
+    let mut links = entry
+        .collaborators
+        .iter()
+        .filter(|link| link.person == person);
+    let text = links.next()?.contribution.trim();
+    (!text.is_empty() && links.next().is_none()).then_some(text)
+}
+
 fn snapshot(
+    peer: Option<Uuid>,
     store: &impl Store,
     entry: &Entry,
     evidence: Option<&Evidence>,
@@ -79,16 +91,29 @@ fn snapshot(
     Ok(Snapshot {
         statement: digest(statement.as_bytes()),
         // Adding evidence or a tag must not invalidate unrelated statements.
-        entry_content: fingerprint(&(
-            entry.id,
-            &entry.title,
-            &entry.content,
-            entry.date,
-            entry.end_date,
-            &entry.projects,
-            &entry.sources,
-            &entry.created_by,
-        ))?,
+        entry_content: if let Some(person) = peer {
+            if evidence.is_some() {
+                return Err(Error::InvalidInput);
+            }
+            fingerprint(&(
+                person,
+                entry.id,
+                entry.date,
+                entry.end_date,
+                contribution(entry, person).ok_or(Error::Conflict)?,
+            ))?
+        } else {
+            fingerprint(&(
+                entry.id,
+                &entry.title,
+                &entry.content,
+                entry.date,
+                entry.end_date,
+                &entry.projects,
+                &entry.sources,
+                &entry.created_by,
+            ))?
+        },
         evidence: evidence.map(fingerprint).transpose()?,
         attachment,
     })
@@ -118,10 +143,18 @@ pub fn generate(store: &impl Store, input: Generate) -> Result<Report, Error> {
     if input.from > input.to {
         return Err(Error::InvalidInput);
     }
+    if matches!(input.purpose, Purpose::PeerReview) != input.peer_id.is_some() {
+        return Err(Error::InvalidInput);
+    }
+    let peer_name = input.peer_id.map(|id| store.person_name(id)).transpose()?;
     let wanted: HashSet<_> = input.entry_ids.into_iter().collect();
     let mut selected = sources(store)?;
     selected.retain(|id, entry| {
-        entry.overlaps(input.from, input.to) && (wanted.is_empty() || wanted.contains(id))
+        input
+            .peer_id
+            .is_none_or(|id| contribution(entry, id).is_some())
+            && entry.overlaps(input.from, input.to)
+            && (wanted.is_empty() || wanted.contains(id))
     });
     if !wanted.iter().all(|id| selected.contains_key(id)) {
         return Err(Error::Conflict);
@@ -134,12 +167,15 @@ pub fn generate(store: &impl Store, input: Generate) -> Result<Report, Error> {
         .iter()
         .flat_map(|e| e.sources.iter().copied())
         .collect();
-    entries.retain(|e| !covered.contains(&e.id));
+    if input.peer_id.is_none() {
+        entries.retain(|e| !covered.contains(&e.id));
+    }
     if entries.is_empty() {
         return Err(Error::InvalidInput);
     }
     entries.sort_by_key(|e| (!e.highlight, e.date, e.id));
     let title = input.title.unwrap_or_else(|| match input.purpose {
+        Purpose::PeerReview => format!("Peer review — {}", peer_name.unwrap_or_default()),
         Purpose::SelfReview => "Self review".into(),
         Purpose::PromotionPacket => "Promotion packet".into(),
     });
@@ -149,6 +185,22 @@ pub fn generate(store: &impl Store, input: Generate) -> Result<Report, Error> {
     let mut paragraphs = Vec::new();
     let mut citations = Vec::new();
     for entry in entries {
+        if let Some(person) = input.peer_id {
+            // Cite only the selected person's note. The activity body and evidence
+            // may describe someone else, even on a shared project.
+            let text = contribution(entry, person)
+                .ok_or(Error::Conflict)?
+                .replace("[^", "&#91;^");
+            let id = Uuid::now_v7();
+            citations.push(Citation {
+                id,
+                entry_id: entry.id,
+                evidence_id: None,
+                reviewed: Some(snapshot(Some(person), store, entry, None, &text)?),
+            });
+            paragraphs.push(format!("{text}[^{id}]"));
+            continue;
+        }
         let mut text = entry.content.trim().to_owned();
         if matches!(input.purpose, Purpose::PromotionPacket) {
             let heading = entry
@@ -199,6 +251,7 @@ pub fn generate(store: &impl Store, input: Generate) -> Result<Report, Error> {
         version: 1,
         title,
         purpose: input.purpose,
+        peer_id: input.peer_id,
         from: input.from,
         to: input.to,
         content: paragraphs.join("\n\n"),
@@ -219,7 +272,7 @@ fn cite(
         id,
         entry_id: entry.id,
         evidence_id: ev.map(|e| e.id),
-        reviewed: Some(snapshot(store, entry, ev, text)?),
+        reviewed: Some(snapshot(None, store, entry, ev, text)?),
     });
     block.push_str(&format!("[^{id}]"));
     Ok(())
@@ -228,7 +281,8 @@ fn cite(
 /// Markers follow the statement they refer to. Adjacent markers refer to
 /// the same statement. Reject stray text rather than export an uncited tail.
 fn statements(report: &Report) -> Result<HashMap<Uuid, &str>, Error> {
-    if report.schema_version != 1
+    if matches!(report.purpose, Purpose::PeerReview) != report.peer_id.is_some()
+        || report.schema_version != 1
         || report.from > report.to
         || report.title.trim().is_empty()
         || report.title.contains(['\n', '\r'])
@@ -262,6 +316,7 @@ fn statements(report: &Report) -> Result<HashMap<Uuid, &str>, Error> {
 }
 
 fn resolve<'a>(
+    peer: Option<Uuid>,
     store: &impl Store,
     selected: &'a Sources,
     citation: &Citation,
@@ -272,7 +327,7 @@ fn resolve<'a>(
         .evidence_id
         .map(|id| evidence_for(entry, id))
         .transpose()?;
-    let current = snapshot(store, entry, evidence, text)?;
+    let current = snapshot(peer, store, entry, evidence, text)?;
     Ok((entry, current))
 }
 
@@ -301,7 +356,13 @@ pub fn check(store: &impl Store, report: &Report) -> Result<ReviewCheck, Error> 
     let mut attachment_digests = BTreeMap::new();
     let mut issues = Vec::new();
     for citation in &report.citations {
-        let reason = match resolve(store, &selected, citation, texts[&citation.id]) {
+        let reason = match resolve(
+            report.peer_id,
+            store,
+            &selected,
+            citation,
+            texts[&citation.id],
+        ) {
             Ok((_, current)) => {
                 if let Some(digest) = &current.attachment {
                     attachment_digests.insert(citation.id, digest.clone());

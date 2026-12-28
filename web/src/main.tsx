@@ -29,6 +29,7 @@ import {
 } from './model'
 import { Detail, EntryForm, ProjectForm } from './entry'
 import { Backfill } from './Backfill'
+import { People } from './People'
 import { Reports } from './reports'
 import { Almanac, MonthNav, JournalDays } from './Journal'
 import { Landscape } from './Landscape'
@@ -40,6 +41,7 @@ const views = {
   Timeline: 'calendar',
   Inbox: 'mail',
   Highlights: 'star',
+  People: 'avatar',
   Reports: 'report',
   Backfill: 'hourglass',
 } as const
@@ -55,8 +57,13 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
   const [state, setState] = useState<State>()
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
+  const [peer, setPeer] = useState('')
   const [page, setPage] = useState<Page>(() =>
-    location.pathname.startsWith('/backfill') ? 'Backfill' : 'Timeline',
+    location.pathname.startsWith('/backfill')
+      ? 'Backfill'
+      : location.hash === '#people'
+        ? 'People'
+        : 'Timeline',
   )
   const [filters, setFilters] = useState(clearFilters)
   const [filtering, setFiltering] = useState(false)
@@ -179,6 +186,13 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
       setDraft('')
     }
     if (view !== 'Backfill' && page === 'Backfill') history.replaceState(null, '', '/')
+    if (view === 'People' || location.hash === '#people')
+      history.replaceState(
+        null,
+        '',
+        location.pathname + location.search + (view === 'People' ? '#people' : ''),
+      )
+    setPeer('')
     setPage(view)
     setProject(id)
     setFilters(clearFilters)
@@ -336,7 +350,11 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
               placeholder="Search entries"
               value={filters.query}
               onChange={(e) => {
-                if ((page === 'Reports' || page === 'Backfill') && !go('Timeline')) return
+                if (
+                  (page === 'Reports' || page === 'People' || page === 'Backfill') &&
+                  !go('Timeline')
+                )
+                  return
                 setFilters({ ...filters, query: e.target.value })
               }}
             />
@@ -352,7 +370,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
               <kbd>/</kbd>
             )}
           </div>
-          {page !== 'Reports' && page !== 'Backfill' && (
+          {page !== 'Reports' && page !== 'People' && page !== 'Backfill' && (
             <button
               className={'icon filter ' + (filtering || filtered ? 'selected' : '')}
               title="Filters"
@@ -379,7 +397,13 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
         {page === 'Backfill' ? (
           <Backfill timeline={() => go('Timeline')} />
         ) : page === 'Reports' ? (
-          <Reports />
+          <Reports initialPeer={peer} />
+        ) : page === 'People' ? (
+          <People
+            review={(id) => {
+              if (go('Reports')) setPeer(id)
+            }}
+          />
         ) : (
           <div className="canvas">
             <div className={'actions section-heading ' + (journal ? 'masthead' : '')}>

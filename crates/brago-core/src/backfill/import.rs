@@ -45,6 +45,7 @@ impl Write {
             (None, Some(expected)) => {
                 store.remove_entry(self.outcome.entry_id.ok_or(InvalidInput)?, expected)
             }
+            (None, None) if self.outcome.status == "skipped" => Ok(()),
             _ => Err(InvalidInput),
         }
     }
@@ -65,6 +66,7 @@ fn prepare(store: &LocalStore, s: &Session, mut c: Candidate) -> Result<Write> {
         key: c.key,
         ..Default::default()
     };
+
     let mut entry = match c.action.as_str() {
         "create" => {
             row.status = "created".into();
@@ -82,6 +84,7 @@ fn prepare(store: &LocalStore, s: &Session, mut c: Candidate) -> Result<Write> {
                 content: c.draft.content,
                 projects: c.draft.projects,
                 tags: c.draft.tags,
+                collaborators: vec![],
                 sources: vec![],
                 source_refs: vec![],
                 evidence: vec![],
@@ -100,6 +103,16 @@ fn prepare(store: &LocalStore, s: &Session, mut c: Candidate) -> Result<Write> {
         }
         _ => return Err(InvalidInput),
     };
+    participants::apply(
+        s,
+        store,
+        &c.participants,
+        &mut entry.collaborators,
+        &mut row,
+    )?;
+    row.previous_links.retain(|id, prior| {
+        prior.as_ref() != entry.collaborators.iter().find(|link| link.person == *id)
+    });
     row.entry_id = Some(entry.id);
     for id in c.draft.source_refs {
         if !entry.source_refs.contains(&id) {
@@ -114,7 +127,19 @@ fn prepare(store: &LocalStore, s: &Session, mut c: Candidate) -> Result<Write> {
             entry.evidence.push(ev);
         }
     }
-    if c.action == "enrich" && row.added_refs.is_empty() && row.evidence_ids.is_empty() {
+    if c.action == "enrich"
+        && row.added_refs.is_empty()
+        && row.evidence_ids.is_empty()
+        && row.previous_links.is_empty()
+    {
+        if !c.participants.is_empty() {
+            row.status = "skipped".into();
+            return Ok(Write {
+                outcome: row,
+                after: None,
+                expected: None,
+            });
+        }
         return Err(Conflict);
     }
     entry.updated_at = now;
@@ -159,6 +184,16 @@ fn undo(store: &LocalStore, mut result: Outcome) -> Result<Write> {
             .value
             .source_refs
             .retain(|id| !result.added_refs.contains(id));
+        entry.value.collaborators.retain_mut(|link| {
+            match result.previous_links.get(&link.person) {
+                Some(Some(old)) => {
+                    *link = old.clone();
+                    true
+                }
+                Some(None) => false,
+                None => true,
+            }
+        });
         entry.value.updated_at = Utc::now();
         Some(entry.value)
     };

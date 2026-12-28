@@ -8,6 +8,7 @@ use uuid::Uuid;
 pub enum Purpose {
     SelfReview,
     PromotionPacket,
+    PeerReview,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17,6 +18,8 @@ pub struct Report {
     pub version: u32,
     pub title: String,
     pub purpose: Purpose,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_id: Option<Uuid>,
     pub from: NaiveDate,
     pub to: NaiveDate,
     /// Markdown footnotes point to citation IDs, never array positions.

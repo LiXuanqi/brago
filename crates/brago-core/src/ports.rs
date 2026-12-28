@@ -56,6 +56,8 @@ pub struct CreateEntry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub sources: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collaborators: Option<Vec<crate::people::Collaborator>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_refs: Vec<Uuid>,
     #[serde(default)]
@@ -95,6 +97,9 @@ pub struct Receipt {
 
 /// Internal storage only. Compare and replace under the same workspace lock.
 pub trait Store {
+    fn person_name(&self, _id: Uuid) -> Result<String, Error> {
+        Err(Error::InvalidInput)
+    }
     fn validate_refs(
         &self,
         ids: &[Uuid],

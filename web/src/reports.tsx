@@ -12,6 +12,8 @@ import {
 } from 'lucide-react'
 import { api, useJournal } from './api'
 import {
+  contribution,
+  personLabel,
   day,
   displayDate,
   editorText,
@@ -27,14 +29,16 @@ import { EvidenceView } from './entry'
 import { Empty, Mark, Modal } from './ui'
 
 type Draft = { report: Report; revision?: string }
-export function Reports() {
+export function Reports({ initialPeer = '' }: { initialPeer?: string }) {
   const { state } = useJournal()
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(!!initialPeer)
+  const [initial, setInitial] = useState(initialPeer)
   const [draft, setDraft] = useState<Draft>()
   if (draft) return <Compose draft={draft} close={() => setDraft(undefined)} />
   if (creating)
     return (
       <Picker
+        initialPeer={initial}
         close={() => setCreating(false)}
         start={(report) => {
           setDraft({ report })
@@ -43,7 +47,13 @@ export function Reports() {
       />
     )
   const create = (
-    <button className="primary" onClick={() => setCreating(true)}>
+    <button
+      className="primary"
+      onClick={() => {
+        setInitial('')
+        setCreating(true)
+      }}
+    >
       <Plus />
       New report
     </button>
@@ -85,22 +95,35 @@ export function Reports() {
   )
 }
 
-function Picker({ close, start }: { close: () => void; start: (r: Report) => void }) {
+function Picker({
+  close,
+  start,
+  initialPeer,
+}: {
+  initialPeer: string
+  close: () => void
+  start: (r: Report) => void
+}) {
   const { state, busy, run, update, open } = useJournal()
   const [from, setFrom] = useState(new Date().getFullYear() + '-01-01')
   const [to, setTo] = useState(day())
   const [project, setProject] = useState('')
-  const [purpose, setPurpose] = useState('self_review')
+  const [purpose, setPurpose] = useState(initialPeer ? 'peer_review' : 'self_review')
+  const [person, setPerson] = useState(initialPeer)
+  const peer = purpose === 'peer_review'
   const [title, setTitle] = useState('')
-  const [ids, setIds] = useState<string[]>([])
+  const [ids, setIds] = useState<string[] | null>(initialPeer ? null : [])
   const rows = state.entries.filter(
     ({ value: e }) =>
       e.status !== 'dismissed' &&
+      (!peer || e.collaborators?.some((c) => c.person === person)) &&
       (!project || e.projects.includes(project)) &&
       overlaps(e, from, to),
   )
-  const available = rows.filter((r) => r.value.status === 'confirmed').map((r) => r.value.id)
-  const entry_ids = available.filter((id) => ids.includes(id))
+  const available = rows
+    .filter((r) => r.value.status === 'confirmed' && (!peer || contribution(r.value, person)))
+    .map((r) => r.value.id)
+  const entry_ids = ids === null ? available : available.filter((id) => ids.includes(id))
   function generate() {
     void run(async () =>
       start(
@@ -108,6 +131,7 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
           from,
           to,
           purpose,
+          peer_id: peer ? person : undefined,
           entry_ids,
           title: title.trim() || null,
         }),
@@ -128,8 +152,16 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
         <div className="pair">
           <label>
             Report type
-            <select value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+            <select
+              value={purpose}
+              onChange={(e) => {
+                setPurpose(e.target.value)
+                setIds([])
+                setTitle('')
+              }}
+            >
               <option value="self_review">Self review</option>
+              <option value="peer_review">Peer review</option>
               <option value="promotion_packet">Promotion packet</option>
             </select>
           </label>
@@ -145,6 +177,26 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
             </select>
           </label>
         </div>
+        {peer && (
+          <label>
+            Teammate
+            <select
+              value={person}
+              onChange={(e) => {
+                setPerson(e.target.value)
+                setIds(null)
+                setTitle('')
+              }}
+            >
+              <option value="">Choose a person…</option>
+              {state.people.map(({ value: p }) => (
+                <option key={p.id} value={p.id}>
+                  {personLabel(p)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="pair">
           <label>
             From
@@ -176,11 +228,17 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
         </button>
       </div>
       <p className="muted">
-        Only confirmed entries can be selected. Pending evidence stays out of the draft.
+        {peer
+          ? 'Only contribution notes from confirmed entries go into this review. Open an entry to add a note.'
+          : 'Only confirmed entries can be selected. Pending evidence stays out of the draft.'}
       </p>
       {!rows.length && (
-        <Empty title="No entries for this period">
-          <p>Try another date range or project.</p>
+        <Empty title={peer && !person ? 'Choose a teammate' : 'No entries for this period'}>
+          <p>
+            {peer
+              ? 'Add a person in People, then link them under Collaborators in an entry.'
+              : 'Try another date range or project.'}
+          </p>
         </Empty>
       )}
       {rows.map((row) => {
@@ -189,17 +247,20 @@ function Picker({ close, start }: { close: () => void; start: (r: Report) => voi
           <div className="pick" key={e.id}>
             <input
               type="checkbox"
-              disabled={e.status !== 'confirmed'}
+              disabled={!available.includes(e.id)}
               checked={entry_ids.includes(e.id)}
               aria-label={heading(e)}
-              onChange={() => setIds(toggle(ids, e.id))}
+              onChange={() => setIds(toggle(ids ?? available, e.id))}
             />
             <button className="grow" onClick={() => open(e.id)}>
               <Mark e={e} />
               <span>
                 {heading(e)}
                 <small>
-                  {displayDate(e.date)} · {e.evidence.length} sources
+                  {displayDate(e.date)} ·{' '}
+                  {peer
+                    ? contribution(e, person) || 'No contribution note'
+                    : e.evidence.length + ' sources'}
                 </small>
               </span>
             </button>
@@ -423,14 +484,16 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
               </div>
             )
           )}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={include}
-              onChange={(e) => setInclude(e.target.checked)}
-            />
-            Include evidence explicitly allowed for export
-          </label>
+          {!report.peer_id && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={include}
+                onChange={(e) => setInclude(e.target.checked)}
+              />
+              Include evidence explicitly allowed for export
+            </label>
+          )}
         </div>
         <div className="panel citations">
           <h3>
@@ -455,7 +518,9 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
               <button className="source" onClick={() => open(source.value.id)}>
                 {heading(source.value)} <ArrowRight />
               </button>
-              <p className="prose">{source.value.content}</p>
+              <p className="prose">
+                {report.peer_id ? contribution(source.value, report.peer_id) : source.value.content}
+              </p>
               {evidence ? (
                 <div
                   key={citation.id + attachment}
@@ -472,7 +537,11 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
                 </div>
               ) : (
                 <p className="muted">
-                  {citation.evidence_id ? 'Missing evidence' : 'Personal statement'}
+                  {citation.evidence_id
+                    ? 'Missing evidence'
+                    : report.peer_id
+                      ? 'Contribution note'
+                      : 'Personal statement'}
                 </p>
               )}
             </>

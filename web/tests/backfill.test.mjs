@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { canImport, extraEvidence, visibleCandidates } from '../src/backfillModel.ts'
+import { approvedNotes, canImport, extraEvidence, visibleCandidates } from '../src/backfillModel.ts'
 
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/backfill.json', import.meta.url)))
 const sources = fixture.sources.map((s, i) => ({ ...s, id: String(i) }))
@@ -46,4 +46,32 @@ test('bulk selection excludes unresolved, skipped and terminal candidates', () =
     const s = { ...session, results: [{ key: payment.key, status }] }
     assert.equal(canImport(s, payment), status === 'failed' || status === 'conflict')
   }
+})
+
+test('only count approved notes for the same active person in the current scan', () => {
+  const activity = { key: 'a', account_keys: ['github', 'slack', 'other'] }
+  const approved = {
+    a: [
+      { index: 0, person: 'maya' },
+      { index: 1, person: 'alex' },
+      { index: 2, person: 'jules' },
+    ],
+  }
+  const accounts = {
+    github: { matched: 'maya' },
+    slack: { matched: 'alex', ignored: true },
+    other: { matched: 'sam' },
+  }
+  assert.deepEqual(approvedNotes({ accounts, approved }, activity), [approved.a[0]])
+  assert.deepEqual(approvedNotes({}, activity), [])
+})
+
+test('enriching an existing source needs an approved contribution', () => {
+  const activity = { ...payment, notes_only: true, account_keys: ['github'] }
+  const scan = { ...session, accounts: { github: { matched: 'maya' } } }
+  assert.equal(canImport(scan, activity), false)
+  assert.equal(
+    canImport({ ...scan, approved: { [activity.key]: [{ index: 0, person: 'maya' }] } }, activity),
+    true,
+  )
 })

@@ -352,6 +352,9 @@ impl<S: Store> Service<S> {
             entry.projects = input.projects;
             entry.tags = input.tags;
             entry.sources = input.sources;
+            if let Some(links) = input.collaborators {
+                entry.collaborators = links;
+            }
             Ok(())
         })
     }
@@ -427,7 +430,7 @@ impl<S: Store> Service<S> {
         mut input: CreateEntry,
         highlight: bool,
     ) -> Result<Receipt, Error> {
-        if highlight {
+        if highlight || input.collaborators.is_some() {
             self.ensure_owner()?;
         }
         if !self.is_owner()
@@ -515,6 +518,7 @@ impl<S: Store> Service<S> {
             projects: input.projects,
             tags: input.tags,
             source_refs: input.source_refs,
+            collaborators: input.collaborators.unwrap_or_default(),
             sources: input.sources,
             status: self.initial_status(),
             highlight,
@@ -577,6 +581,7 @@ impl<S: Store> Journal for Service<S> {
         }
         row.value.request_history.clear();
         if !self.is_owner() {
+            row.value.collaborators.clear();
             row.value
                 .evidence
                 .retain(|e| e.access == Access::AgentAllowed && e.status != Status::Dismissed);

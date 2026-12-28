@@ -3,6 +3,7 @@
 //! progress and JSONL files are disposable human-readable projections.
 mod import;
 mod matching;
+mod participants;
 
 use crate::{
     ports::{CreateEntry, Error},
@@ -60,6 +61,8 @@ struct Candidate {
     key: String,
     action: String,
     draft: CreateEntry,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    participants: Vec<participants::Participant>,
     target_entry: Option<Uuid>,
     target_revision: Option<String>,
     #[serde(default)]
@@ -81,13 +84,15 @@ struct Outcome {
     entry_id: Option<Uuid>,
     evidence_ids: Vec<Uuid>,
     added_refs: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    previous_links: BTreeMap<Uuid, Option<crate::people::Collaborator>>,
     revision: Option<String>,
 }
 impl Outcome {
     fn terminal(&self) -> bool {
         matches!(
             self.status.as_str(),
-            "created" | "enriched" | "undone" | "protected"
+            "created" | "enriched" | "undone" | "protected" | "skipped"
         )
     }
 }
@@ -102,6 +107,12 @@ struct Session {
     candidates: Vec<Candidate>,
     results: Vec<Outcome>,
     // Private state never accepted from an agent.
+    #[serde(default)]
+    approved: BTreeMap<String, Vec<participants::Approval>>,
+    #[serde(default)]
+    ignored_accounts: BTreeSet<String>,
+    #[serde(default)]
+    assigned: BTreeMap<String, Uuid>,
     edited: BTreeSet<String>,
     matches: BTreeMap<String, BTreeSet<Uuid>>,
     fingerprints: BTreeMap<String, BTreeSet<String>>,
@@ -136,6 +147,9 @@ impl Session {
     // presence to a connector through a "skip" response or shared status.
     fn preview(&self, store: &LocalStore, agent: bool) -> Result<Value> {
         let mut data = self.response(agent);
+        if !agent {
+            participants::preview(self, store, &mut data)?;
+        }
         if agent || !self.candidates.iter().any(|c| c.action == "enrich") {
             return Ok(data);
         }
@@ -158,6 +172,10 @@ impl Session {
                     .all(|e| matching::duplicate(&row.value, e))
             {
                 let candidate = &mut data["candidates"][i];
+                if !c.participants.is_empty() {
+                    candidate["notes_only"] = json!(true);
+                    continue;
+                }
                 candidate["action"] = json!("skip");
                 candidate["selected"] = json!(false);
                 candidate["match_reasons"] = json!(["All sources and evidence already recorded"]);
@@ -309,6 +327,9 @@ pub fn invoke(
                 progress: vec![],
                 candidates: vec![],
                 results: vec![],
+                approved: BTreeMap::new(),
+                ignored_accounts: BTreeSet::new(),
+                assigned: BTreeMap::new(),
                 edited: BTreeSet::new(),
                 matches: BTreeMap::new(),
                 fingerprints: BTreeMap::new(),
@@ -347,6 +368,12 @@ pub fn invoke(
                     return Err(Conflict);
                 }
                 import::batch(store, &mut s, keys, action == "undo_backfill", signature)?;
+            }
+            "review_participant" if s.status == "ready" => {
+                if !revision_ok {
+                    return Err(Conflict);
+                }
+                participants::decide(&mut s, store, &args)?;
             }
             "pause_backfill" if matches!(s.status.as_str(), "draft" | "scanning") => {
                 s.status = "paused".into()

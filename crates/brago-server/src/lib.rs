@@ -80,11 +80,13 @@ async fn state(State(app): State<App>, Query(mut q): Query<Params>) -> Response 
             })
             .collect();
         entries.sort_by_key(|e| std::cmp::Reverse((e.value.date, e.value.created_at)));
+        let provenance=entries.iter().flat_map(|e|&e.value.collaborators).flat_map(|link|link.source_refs.iter().copied()).collect::<std::collections::BTreeSet<_>>();
+        let collaborator_sources=if provenance.is_empty(){vec![]}else{brago_core::sources::summaries(&s,&provenance)?};
         let docs = s.scan_projects(&mut index.warnings)?;
         let revisions: BTreeMap<_, _> = docs.iter().map(|d| (&d.value.id, &d.revision)).collect();
         Ok(Json(json!({
             "workspace":q["workspace"],"workspaces":app.stores.keys().collect::<Vec<_>>(),
-            "entries":entries,"projects":docs.iter().map(|d|&d.value).collect::<Vec<_>>(),
+            "collaborator_sources":collaborator_sources,"people":s.people(&mut index.warnings)?, "entries":entries,"projects":docs.iter().map(|d|&d.value).collect::<Vec<_>>(),
             "project_revisions":revisions,"reports":reviews::list(&s)?,"warnings":index.warnings,
         }))
         .into_response())
@@ -150,6 +152,11 @@ fn mutate(store: LocalStore, route: &str, mut v: Value, q: Params) -> Result<Val
         }
         x if x.starts_with("entries/") => {
             change(&api, x[8..].parse().map_err(|_| Error::InvalidInput)?, &v)?
+        }
+        "people" => {
+            let person: brago_core::people::Person = parse(v)?;
+            store.save_person(&person, q.get("expected").map(String::as_str))?;
+            return Ok(json!({"id":person.id}));
         }
         "projects" => {
             store.save_project(&parse::<Project>(v)?, q.get("expected").map(String::as_str))?

@@ -19,6 +19,7 @@ const DATA: &[&str] = &[
     "entries",
     "reports",
     "projects",
+    "people",
     "attachments",
     ".brago/sources",
     ".brago/backfills",

@@ -3,7 +3,10 @@ import type { Row, State } from './model'
 
 export function endpoint(workspace: string, path: string, params: Record<string, string> = {}) {
   return (
-    '/api/v1/' + path + '?' + new URLSearchParams({ ...params, ...(workspace ? { workspace } : {}) })
+    '/api/v1/' +
+    path +
+    '?' +
+    new URLSearchParams({ ...params, ...(workspace ? { workspace } : {}) })
   )
 }
 export async function api<T>(
@@ -30,6 +33,10 @@ export async function api<T>(
     throw new Error('Unexpected server response. Check that Brago is running.')
   }
   if (!response.ok) {
+    if (path === 'people' && response.status === 400)
+      throw new Error(
+        'Check the name and accounts. Each email, GitHub ID or Slack member ID can only be linked once per workspace.',
+      )
     if (response.status === 412 || value?.error?.code === 'CONFLICT')
       throw new Error('The file changed. Reopen it and check the latest version before saving.')
     throw new Error(

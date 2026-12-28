@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   clearFilters,
+  contribution,
+  matchesPerson,
   day,
   monthAt,
   editorText,
@@ -93,4 +95,29 @@ test('legacy image grants distinguish captions from whole images', () => {
   assert.equal(exportPolicy({ ...image, excerpt: 'caption' }), 'excerpt')
   assert.equal(exportPolicy({ ...image, excerpt: 'caption', export: 'image' }), 'image')
   assert.equal(exportPolicy({ kind: 'text', export: 'embed' }), 'excerpt')
+})
+
+test('one teammate is searchable by alias, secondary address, account or handle', () => {
+  const p = {
+    name: 'Maya Chen',
+    aliases: ['MC'],
+    identities: [
+      { value: 'maya@example.org', handle: '', workspace: '' },
+      { value: 'm@example.net', handle: '', workspace: '' },
+      { value: 'U123', handle: 'm.chen', workspace: 'T123' },
+    ],
+  }
+  for (const query of ['mc', 'M@example.net', '@M.Chen', 'u123', 'Maya']) {
+    assert.equal(matchesPerson(p, query), true)
+  }
+  assert.equal(matchesPerson(p, 'alex'), false)
+  assert.equal(contribution(entry, 'maya'), undefined)
+  const shared = {
+    ...entry,
+    collaborators: [
+      { person: 'alex', contribution: 'Alex led rollout' },
+      { person: 'maya', contribution: ' Maya reviewed it. ' },
+    ],
+  }
+  assert.equal(contribution(shared, 'maya'), 'Maya reviewed it.')
 })

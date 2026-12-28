@@ -12,6 +12,8 @@ import {
   label,
   outcome,
 } from './backfillModel'
+import { IdentityReview, NoteReview } from './BackfillPeople'
+import { approvedNotes, approvals } from './backfillModel'
 import { Pixel } from './Pixel'
 import { Landscape } from './Landscape'
 import { Modal } from './ui'
@@ -39,7 +41,7 @@ const actions = ['create', 'enrich', 'review', 'skip'] as const
 const months = (s: Session) =>
   [...new Set(s.candidates.map((c) => c.draft.date?.slice(0, 7)).filter(Boolean))].sort()
 const period = (s: Session) => displayDate(s.scope.from) + ' – ' + displayDate(s.scope.to)
-type Command = (action: string, args?: object, success?: () => void) => void
+export type Command = (action: string, args?: object, success?: () => void) => void
 
 export function Backfill({ timeline }: { timeline: () => void }) {
   const {
@@ -348,6 +350,9 @@ function Review({
   const active = ['draft', 'scanning', 'paused'].includes(s.status)
   const writable = !busy && (active || s.status === 'ready')
   const selected = s.candidates.filter((c) => c.selected && canImport(s, c))
+  const approvedCount = selected.reduce((n, c) => n + approvedNotes(s, c).length, 0)
+  const proposedCount = selected.reduce((n, c) => n + (c.participants?.length || 0), 0)
+  const staleNotes = selected.some((c) => approvedNotes(s, c).length !== approvals(s, c).length)
   const newCount = selected.filter((c) => c.action === 'create').length
   const evidenceCount = selected.reduce((n, c) => n + extraEvidence(c, entries).length, 0)
   const undo = s.results.filter((r) => ['created', 'enriched'].includes(r.status)).map((r) => r.key)
@@ -492,6 +497,27 @@ function Review({
           </details>
         </div>
       )}
+      {s.accounts && Object.keys(s.accounts).length > 0 && (
+        <IdentityReview
+          s={s}
+          command={command}
+          inspect={(key) => {
+            setAction('')
+            setMonth('')
+            setProvider('')
+            setProject('')
+            setFocus(key)
+            requestAnimationFrame(() =>
+              document.getElementById('bf-notes')?.scrollIntoView({ block: 'center' }),
+            )
+          }}
+        />
+      )}
+      {staleNotes && (
+        <p className="warn">
+          A previously approved identity changed. Recheck its contribution before importing.
+        </p>
+      )}
       {!s.candidates.length && !active && <p>No contributions to review.</p>}
       {!!s.candidates.length && (
         <>
@@ -511,7 +537,7 @@ function Review({
             {ready && (
               <button
                 className="primary push"
-                disabled={!selected.length || busy}
+                disabled={!selected.length || busy || staleNotes}
                 onClick={() => preview(false)}
               >
                 {s.status === 'importing' ? 'Resume import' : 'Review import'} ({selected.length})
@@ -576,6 +602,8 @@ function Review({
                       <strong>{label(c)}</strong>
                       <span className="meta">
                         {c.draft.date} · {outcome(s, c.key)?.status || c.action}
+                        {!!c.participants?.length &&
+                          ` · ${approvedNotes(s, c).length}/${c.participants.length} notes`}
                       </span>
                     </button>
                   </div>
@@ -612,6 +640,9 @@ function Review({
                   {current.draft.projects.join(', ') || 'No project'}
                 </div>
                 <p className="bf-copy">{current.draft.content}</p>
+                {!!current.participants?.length && (
+                  <NoteReview s={s} c={current} command={command} />
+                )}
                 {target && (
                   <div className="bf-target">
                     <span className="meta">Existing entry · {target.status}</span>
@@ -627,8 +658,8 @@ function Review({
                 )}
                 {current.action === 'enrich' && (
                   <p className="meta">
-                    Only new sources and evidence will be added. The existing entry text and status
-                    stay unchanged.
+                    Only new sources, evidence and approved contributions will be added. The
+                    existing entry text and status stay unchanged.
                   </p>
                 )}
                 <h3>Proposed evidence · {extraEvidence(current, entries).length} new</h3>
@@ -678,7 +709,8 @@ function Review({
             {confirming.undo ? (
               <p>
                 Undo {confirming.keys.length} imported changes. Shared sources and entries edited
-                since import are protected.
+                since import are protected. Imported collaborator changes will be reversed. Saved
+                People profiles remain.
               </p>
             ) : (
               <>
@@ -689,6 +721,12 @@ function Review({
                   Up to {evidenceCount} new evidence items. New entries and evidence remain
                   unreviewed. Existing text stays unchanged.
                 </p>
+                {!!proposedCount && (
+                  <p className="warn">
+                    {approvedCount} of {proposedCount} contribution notes approved. Unapproved notes
+                    and unresolved accounts will be left out.
+                  </p>
+                )}
                 <details>
                   <summary>All {selected.length} selected, including hidden rows</summary>
                   {selected.map((c) => (
@@ -846,7 +884,7 @@ function Editor({
             {row && (
               <div className="bf-target">
                 <p>{row.value.content}</p>
-                <small>Only sources and evidence will be added.</small>
+                <small>Only sources, evidence and approved contributions will be added.</small>
               </div>
             )}
           </>

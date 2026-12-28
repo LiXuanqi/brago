@@ -401,9 +401,15 @@ fn backfill_tools(entry: Value) -> Vec<Tool> {
         "properties":{"provider":text,"month":text,"status":text,"detail":text,"cursor":text},
         "required":["provider","month","status"]});
     let draft = json!({"type":"object","additionalProperties":false,"properties":entry,"required":["content","date"]});
+    let participant = json!({"type":"object","additionalProperties":false,
+        "properties":{"source_ref":uuid,"name":text,"email":text,"role":{"enum":["author","reviewer","commenter","coauthor","respondent","feedback"]},"contribution":text,
+        "account":{"type":"object","additionalProperties":false,"properties":{
+            "provider":{"enum":["github","slack"]},"value":{"type":"string","description":"GitHub numeric ID or Slack member ID. Empty string only if only handle is known."},
+            "workspace":text,"handle":text},"required":["provider","value"]}},
+        "required":["source_ref","account","role","contribution"]});
     let candidate = json!({"type":"object","additionalProperties":false,
         "properties":{"key":text,"action":{"enum":["create","enrich","review","skip"]},
-            "draft":draft,"target_entry":uuid,"target_revision":text,"match_reasons":strings},
+            "draft":draft,"participants":{"type":"array","items":participant,"maxItems":100},"target_entry":uuid,"target_revision":text,"match_reasons":strings},
         "required":["key","action","draft"]});
     let mut tools = vec![
         tool(
@@ -420,7 +426,7 @@ fn backfill_tools(entry: Value) -> Vec<Tool> {
         ),
         tool(
             "upsert_candidates",
-            "Stage proposals for owner review. Keep keys stable across pages and retries.",
+            "Stage proposals for owner review. Include source-backed GitHub and Slack participants. Keep keys stable across pages and retries.",
             json!({"id":uuid,"candidates":{"type":"array","items":candidate}}),
             &["id", "candidates"],
         ),

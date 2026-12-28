@@ -5,6 +5,7 @@ pub mod backup;
 pub mod capture;
 pub mod entry;
 pub mod evidence;
+pub mod people;
 pub mod ports;
 pub mod report;
 pub mod reviews;
