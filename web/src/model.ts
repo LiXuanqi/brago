@@ -60,6 +60,7 @@ export type Project = {
   status?: string
 }
 export type State = {
+  demo?: boolean
   collaborator_sources?: { id: string; title?: string; url?: string; provider: string }[]
   people: Versioned<Person>[]
   workspace: string

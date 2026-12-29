@@ -327,7 +327,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
         />
         <div className="disk">
           <Pixel name="avatar" size={34} />
-          Local workspace
+          {state.demo ? 'Temporary demo' : 'Local workspace'}
           <button title="Refresh workspace" className="icon push" onClick={refresh}>
             <RefreshCw size={14} />
           </button>
@@ -386,6 +386,11 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
             New entry
           </button>
         </header>
+        {state.demo && (
+          <div className="demo-notice">
+            <strong>Sample journal</strong> · Changes disappear when you stop the demo.
+          </div>
+        )}
         {state.warnings?.length > 0 && (
           <details className="warning">
             <summary>Workspace warnings · {state.warnings.length}</summary>

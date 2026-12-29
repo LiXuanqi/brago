@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 struct App {
+    demo: bool,
     current: String,
     stores: Arc<BTreeMap<String, LocalStore>>,
 }
@@ -85,7 +86,7 @@ async fn state(State(app): State<App>, Query(mut q): Query<Params>) -> Response 
         let docs = s.scan_projects(&mut index.warnings)?;
         let revisions: BTreeMap<_, _> = docs.iter().map(|d| (&d.value.id, &d.revision)).collect();
         Ok(Json(json!({
-            "workspace":q["workspace"],"workspaces":app.stores.keys().collect::<Vec<_>>(),
+            "demo":app.demo,"workspace":q["workspace"],"workspaces":app.stores.keys().collect::<Vec<_>>(),
             "collaborator_sources":collaborator_sources,"people":s.people(&mut index.warnings)?, "entries":entries,"projects":docs.iter().map(|d|&d.value).collect::<Vec<_>>(),
             "project_revisions":revisions,"reports":reviews::list(&s)?,"warnings":index.warnings,
         }))
@@ -288,6 +289,33 @@ pub async fn serve(
     current: String,
     stores: BTreeMap<String, LocalStore>,
 ) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    eprintln!("Brago is running at http://{}", listener.local_addr()?);
+    serve_bound(listener, current, stores, false).await
+}
+
+pub async fn serve_demo(
+    listener: tokio::net::TcpListener,
+    store: LocalStore,
+) -> std::io::Result<()> {
+    if !listener.local_addr()?.ip().is_loopback() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    serve_bound(
+        listener,
+        "demo".into(),
+        BTreeMap::from([("demo".into(), store)]),
+        true,
+    )
+    .await
+}
+
+async fn serve_bound(
+    listener: tokio::net::TcpListener,
+    current: String,
+    stores: BTreeMap<String, LocalStore>,
+    demo: bool,
+) -> std::io::Result<()> {
     let routes = Router::new()
         .route("/api/v1/state", get(state))
         .route(
@@ -308,11 +336,10 @@ pub async fn serve(
         .layer(DefaultBodyLimit::max(24 * 1024 * 1024))
         .layer(middleware::from_fn(protect))
         .with_state(App {
+            demo,
             current,
             stores: Arc::new(stores),
         });
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
-    eprintln!("Brago is running at http://{}", listener.local_addr()?);
     axum::serve(listener, routes).await
 }
 

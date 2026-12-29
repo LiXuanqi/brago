@@ -1,4 +1,6 @@
 mod codex;
+#[cfg(feature = "ui")]
+mod demo;
 mod registry;
 
 use Error::{Internal, InvalidInput, PermissionDenied};
@@ -126,6 +128,16 @@ enum Cmd {
     },
     Doctor,
     Reindex,
+    /// Explore a temporary journal with sample entries, reports and backfill.
+    #[cfg(feature = "ui")]
+    Demo {
+        /// Print the local URL without opening a browser.
+        #[arg(long)]
+        no_open: bool,
+        /// Bind a specific local port. By default the OS chooses a free one.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+    },
     /// Start the local browser UI.
     Serve {
         #[arg(long, default_value_t = 4820)]
@@ -760,6 +772,10 @@ async fn run(cli: Cli) -> Result<(), Error> {
         )
     {
         return Err(PermissionDenied);
+    }
+    #[cfg(feature = "ui")]
+    if let Cmd::Demo { port, no_open } = cmd {
+        return demo::run(port, no_open).await;
     }
     if let Cmd::Uninstall { .. } = cmd {
         output(&codex::configure(None)?, "", cli.json);

@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -289,8 +290,53 @@ def verify(workspace):
         backfill(post, request)
 
 
+def demo(root):
+    # Even an explicit real workspace must not be exposed in the demo.
+    registry = (root / "config/config.toml").read_bytes()
+    scratch = root / "demo-temp"
+    scratch.mkdir()
+    env = dict(os.environ, TMPDIR=str(scratch), TEMP=str(scratch), TMP=str(scratch))
+    with subprocess.Popen([binary, "-w", "work", "demo", "--no-open"],
+                          env=env, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            address = proc.stderr.readline().strip().split("http://")[-1]
+            assert address.startswith("127.0.0.1:"), address
+
+            def request(path, body=None, status=200):
+                conn = HTTPConnection(address, timeout=5)
+                conn.request("GET" if body is None else "POST", path,
+                             json.dumps(body) if body is not None else None,
+                             {"Content-Type": "application/json", "X-Brago": "1"})
+                response = conn.getresponse()
+                data = response.read()
+                assert response.status == status, data
+                conn.close()
+                return json.loads(data)
+
+            state = request("/api/v1/state")
+            assert state["demo"] and state["workspaces"] == ["demo"]
+            assert len(state["people"]) == 3 and len(state["entries"]) == 5
+            assert not state["warnings"] and any(e["value"]["evidence"] for e in state["entries"])
+            request("/api/v1/state?workspace=work", status=404)
+            assert {r["value"]["purpose"] for r in state["reports"]} == {"self_review", "peer_review"}
+            for r in state["reports"]:
+                preview = request("/api/v1/reports/preview?workspace=demo", {"report": r["value"]})
+                assert preview["markdown"].startswith("# ")
+            scan, = request("/api/v1/backfill/list_backfills?workspace=demo", {})["sessions"]
+            assert scan["status"] == "ready" and len(scan["candidates"]) == 4
+            assert request("/api/v1/entries?workspace=demo", {"content": "Disposable"})["created"]
+        finally:
+            proc.send_signal(signal.SIGINT)
+            proc.wait(timeout=5)
+    assert proc.returncode == 0
+    assert not list(scratch.glob("brago-demo-*"))
+    assert registry == (root / "config/config.toml").read_bytes()
+    assert not list((root / "work/entries").rglob("*.md"))
+
+
 with tempfile.TemporaryDirectory() as root:
     os.environ["BRAGO_CONFIG_DIR"] = str(Path(root) / "config")
     subprocess.run([binary, "init", Path(root) / "work"], check=True)
+    demo(Path(root))
     verify(Path(root) / "work")
     smart(Path(root))

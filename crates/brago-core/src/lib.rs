@@ -3,6 +3,7 @@
 pub mod backfill;
 pub mod backup;
 pub mod capture;
+pub mod demo;
 pub mod entry;
 pub mod evidence;
 pub mod people;

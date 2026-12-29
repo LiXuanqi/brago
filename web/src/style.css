@@ -1352,3 +1352,11 @@ header .menu svg.lucide {
 .account-line select {width:100px}
 .account-line input {flex:1 1 100px}
 @media(max-width:540px){.people .report-row {flex-wrap:wrap}.people .report-row .push {margin-left:0}.account-line input{flex-basis:40%}}
+
+.demo-notice {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 9px var(--pad);
+  font-size: 13px;
+  color: var(--muted);
+}
