@@ -34,7 +34,7 @@ import { Reports } from './reports'
 import { Almanac, MonthNav, JournalDays } from './Journal'
 import { Landscape } from './Landscape'
 import { Pixel } from './Pixel'
-import { Brand, Empty } from './ui'
+import { Brand, Empty, useUnsavedChanges } from './ui'
 import './style.css'
 
 const views = {
@@ -83,6 +83,8 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
   const [editing, setEditing] = useState(false)
   const [projectEdit, setProjectEdit] = useState<{ project?: Project }>()
   const [draft, setDraft] = useState('')
+  useUnsavedChanges(!!draft.trim())
+  const [reportsKey, setReportsKey] = useState(0)
   const [limit, setLimit] = useState(40)
   const [project, setProject] = useState('')
   const lock = useRef(false)
@@ -142,8 +144,12 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
       )
         return
       if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
-        e.preventDefault()
-        search.current?.focus()
+        const field =
+          search.current ?? document.querySelector<HTMLInputElement>('[aria-label="Find people"]')
+        if (field) {
+          e.preventDefault()
+          field.focus()
+        }
       }
       if (e.key === 'c' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault()
@@ -177,7 +183,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
   function go(view: Page, id = '') {
     if (
       page === 'Reports' &&
-      document.querySelector('.compose') &&
+      document.querySelector('.compose[data-dirty="true"]') &&
       !confirm('Leave this draft? Unsaved changes will be lost.')
     )
       return false
@@ -185,13 +191,15 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
       if (!confirm('Change project and discard your quick entry?')) return false
       setDraft('')
     }
-    if (view !== 'Backfill' && page === 'Backfill') history.replaceState(null, '', '/')
+    if (view !== 'Backfill' && page === 'Backfill')
+      history.replaceState(null, '', '/' + location.search)
     if (view === 'People' || location.hash === '#people')
       history.replaceState(
         null,
         '',
         location.pathname + location.search + (view === 'People' ? '#people' : ''),
       )
+    if (page === 'Reports' && view === 'Reports') setReportsKey((k) => k + 1)
     setPeer('')
     setPage(view)
     setProject(id)
@@ -267,7 +275,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
             value={workspace}
             onChange={(e) => {
               if (
-                (draft || document.querySelector('.compose')) &&
+                (draft || document.querySelector('.compose[data-dirty="true"]')) &&
                 !confirm('Switch workspace and discard unsaved changes?')
               )
                 return
@@ -343,43 +351,40 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
           >
             <Menu />
           </button>
-          <div className="search">
-            <Search />
-            <input
-              ref={search}
-              placeholder="Search entries"
-              value={filters.query}
-              onChange={(e) => {
-                if (
-                  (page === 'Reports' || page === 'People' || page === 'Backfill') &&
-                  !go('Timeline')
-                )
-                  return
-                setFilters({ ...filters, query: e.target.value })
-              }}
-            />
-            {filters.query ? (
-              <button
-                className="icon"
-                aria-label="Clear search"
-                onClick={() => setFilters({ ...filters, query: '' })}
-              >
-                <X />
-              </button>
-            ) : (
-              <kbd>/</kbd>
-            )}
-          </div>
           {page !== 'Reports' && page !== 'People' && page !== 'Backfill' && (
-            <button
-              className={'icon filter ' + (filtering || filtered ? 'selected' : '')}
-              title="Filters"
-              aria-label="Filters"
-              aria-expanded={filtering}
-              onClick={() => setFiltering(!filtering)}
-            >
-              <SlidersHorizontal />
-            </button>
+            <>
+              <div className="search">
+                <Search />
+                <input
+                  ref={search}
+                  placeholder="Search entries"
+                  value={filters.query}
+                  onChange={(e) => {
+                    setFilters({ ...filters, query: e.target.value })
+                  }}
+                />
+                {filters.query ? (
+                  <button
+                    className="icon"
+                    aria-label="Clear search"
+                    onClick={() => setFilters({ ...filters, query: '' })}
+                  >
+                    <X />
+                  </button>
+                ) : (
+                  <kbd>/</kbd>
+                )}
+              </div>
+              <button
+                className={'icon filter ' + (filtering || filtered ? 'selected' : '')}
+                title="Filters"
+                aria-label="Filters"
+                aria-expanded={filtering}
+                onClick={() => setFiltering(!filtering)}
+              >
+                <SlidersHorizontal />
+              </button>
+            </>
           )}
           <button className="primary push" onClick={() => setEditing(true)}>
             <Pixel name="quill" size={21} />
@@ -402,7 +407,7 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
         {page === 'Backfill' ? (
           <Backfill timeline={() => go('Timeline')} />
         ) : page === 'Reports' ? (
-          <Reports initialPeer={peer} />
+          <Reports key={reportsKey} initialPeer={peer} />
         ) : page === 'People' ? (
           <People
             review={(id) => {
@@ -515,7 +520,10 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                   ref={capture}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') add()
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault()
+                      add()
+                    }
                   }}
                   placeholder="What did you work on today?"
                 />
@@ -561,7 +569,9 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                       ? 'Nothing waiting for review'
                       : page === 'Highlights'
                         ? 'No highlights yet'
-                        : 'Your first entry starts here'
+                        : project
+                          ? 'No entries in this project yet'
+                          : 'Start with one thing you did today'
                 }
               >
                 <p>
@@ -571,23 +581,21 @@ function Workspace({ alias, switchTo }: { alias: string; switchTo: (ws: string) 
                       ? 'Star a confirmed entry to collect it here.'
                       : page === 'Inbox'
                         ? 'When an agent suggests work, it will appear here.'
-                        : 'Write a line about your work. Add links, screenshots or feedback whenever you’re ready.'}
+                        : 'Try “Cut the build from 12 minutes to 7 by caching dependencies.” Use Details to add a teammate or change the date.'}
                 </p>
-                {journal && !filtered && !entries.length && (
-                  <button
-                    className="primary"
-                    style={{ marginRight: 8 }}
-                    onClick={() => go('Backfill')}
-                  >
-                    <Pixel name="hourglass" size={19} />
-                    Discover past work
-                  </button>
-                )}
                 {page === 'Timeline' && !filtered && (
-                  <button className="outline" onClick={() => capture.current?.focus()}>
-                    <SquarePen />
-                    Write an entry
-                  </button>
+                  <div className="actions welcome-actions">
+                    <button className="primary" onClick={() => capture.current?.focus()}>
+                      <SquarePen />
+                      Write an entry
+                    </button>
+                    {journal && !entries.length && (
+                      <button className="outline" onClick={() => go('Backfill')}>
+                        <Pixel name="hourglass" size={19} />
+                        Discover past work with Codex
+                      </button>
+                    )}
+                  </div>
                 )}
               </Empty>
             )}

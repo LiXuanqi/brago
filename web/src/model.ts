@@ -225,6 +225,9 @@ export function personLabel(p: Person) {
   const account = p.identities.find((i) => i.provider === 'email') || p.identities[0]
   return p.name + ' · ' + (account?.value || account?.handle || p.id.slice(-8))
 }
+export function reportEligible(entry: Entry, peer?: string) {
+  return entry.status === 'confirmed' && (peer === undefined || !!contribution(entry, peer))
+}
 export function contribution(e: Entry, id: string) {
   return e.collaborators?.find((c) => c.person === id)?.contribution.trim()
 }

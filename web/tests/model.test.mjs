@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   clearFilters,
   contribution,
+  reportEligible,
   matchesPerson,
   day,
   monthAt,
@@ -120,4 +121,19 @@ test('one teammate is searchable by alias, secondary address, account or handle'
     ],
   }
   assert.equal(contribution(shared, 'maya'), 'Maya reviewed it.')
+})
+
+test('peer review requires a confirmed entry with a note for the selected teammate', () => {
+  const shared = {
+    ...entry,
+    collaborators: [
+      { person: 'maya', contribution: 'Reviewed launch plan' },
+      { person: 'tom', contribution: '  ' },
+    ],
+  }
+  assert.equal(reportEligible(entry), true)
+  assert.equal(reportEligible(shared, 'maya'), true)
+  assert.equal(reportEligible(shared, 'tom'), false)
+  assert.equal(reportEligible(shared, 'jamie'), false)
+  assert.equal(reportEligible({ ...shared, status: 'unreviewed' }, 'maya'), false)
 })

@@ -1,4 +1,7 @@
 //! Domain types and application ports shared by all Brago adapters.
+//!
+//! This internal Brago API is unstable and may change in any release.
+//! Install the CLI with `cargo install brago`.
 
 pub mod backfill;
 pub mod backup;

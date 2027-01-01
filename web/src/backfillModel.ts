@@ -114,6 +114,12 @@ export function approvals(s: Session, c: Candidate): Approval[] {
   const notes = s.approved?.[c.key]
   return Array.isArray(notes) ? notes : []
 }
+export function pendingApprovalsForAccount(s: Session, account: string) {
+  return s.candidates.reduce((count, c) => {
+    if (!canReview(s, c)) return count
+    return count + approvals(s, c).filter((note) => c.account_keys?.[note.index] === account).length
+  }, 0)
+}
 export function approvedNotes(s: Session, c: Candidate) {
   return approvals(s, c).filter((note) => {
     const key = c.account_keys?.[note.index]

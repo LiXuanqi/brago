@@ -145,7 +145,7 @@ def smart(root):
 
 def backfill(post, request):
     """Two independent stdio servers and one owner HTTP server share the disk."""
-    sample = json.loads((Path(__file__).parent.parent / "fixtures/backfill.json").read_text())
+    sample = json.loads((Path(__file__).parent.parent / "crates/brago-core/fixtures/backfill.json").read_text())
     repo = "github.com/team/payments"
     subprocess.run([binary, "-w", "work", "project", "link", "payments",
                     "--repository", repo], check=True)

@@ -19,7 +19,7 @@ fn journal(store: &LocalStore, profile: Profile) -> Service<LocalStore> {
 }
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../../fixtures/backfill.json")).unwrap()
+    serde_json::from_str(brago_core::demo::BACKFILL_FIXTURE).unwrap()
 }
 
 #[test]

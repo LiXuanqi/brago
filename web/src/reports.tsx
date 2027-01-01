@@ -13,6 +13,7 @@ import {
 import { api, useJournal } from './api'
 import {
   contribution,
+  reportEligible,
   personLabel,
   day,
   displayDate,
@@ -26,7 +27,7 @@ import {
   type Versioned,
 } from './model'
 import { EvidenceView } from './entry'
-import { Empty, Mark, Modal } from './ui'
+import { Empty, Mark, Modal, useUnsavedChanges } from './ui'
 
 type Draft = { report: Report; revision?: string }
 export function Reports({ initialPeer = '' }: { initialPeer?: string }) {
@@ -121,7 +122,7 @@ function Picker({
       overlaps(e, from, to),
   )
   const available = rows
-    .filter((r) => r.value.status === 'confirmed' && (!peer || contribution(r.value, person)))
+    .filter((r) => reportEligible(r.value, peer ? person : undefined))
     .map((r) => r.value.id)
   const entry_ids = ids === null ? available : available.filter((id) => ids.includes(id))
   function generate() {
@@ -215,9 +216,15 @@ function Picker({
         />
       </div>
       <div className="actions picks">
-        <h2>{entry_ids.length} selected</h2>
-        <button onClick={() => setIds(available)}>Select confirmed</button>
-        <button onClick={() => setIds([])}>Clear</button>
+        <h2>
+          {entry_ids.length} selected · {available.length} eligible
+        </h2>
+        <button disabled={available.length === entry_ids.length} onClick={() => setIds(available)}>
+          Select all eligible
+        </button>
+        <button disabled={!entry_ids.length} onClick={() => setIds([])}>
+          Clear
+        </button>
         <button
           disabled={busy || !entry_ids.length || !from || !to || from > to}
           className="primary push"
@@ -228,15 +235,21 @@ function Picker({
         </button>
       </div>
       <p className="muted">
-        {peer
-          ? 'Only contribution notes from confirmed entries go into this review. Open an entry to add a note.'
-          : 'Only confirmed entries can be selected. Pending evidence stays out of the draft.'}
+        {!from || !to || from > to
+          ? 'Choose a valid date range to create a draft.'
+          : peer
+            ? 'Only contribution notes from confirmed entries go into this review. Open an entry to add a note.'
+            : 'Only confirmed entries can be selected. Pending evidence stays out of the draft.'}
       </p>
       {!rows.length && (
         <Empty title={peer && !person ? 'Choose a teammate' : 'No entries for this period'}>
           <p>
             {peer
-              ? 'Add a person in People, then link them under Collaborators in an entry.'
+              ? !state.people.length
+                ? 'Add a person in People, then link them under Collaborators in an entry.'
+                : !person
+                  ? 'Choose a teammate above to see shared activities.'
+                  : 'Try a different date range or project, or link this teammate under Collaborators in an entry.'
               : 'Try another date range or project.'}
           </p>
         </Empty>
@@ -259,7 +272,7 @@ function Picker({
                 <small>
                   {displayDate(e.date)} ·{' '}
                   {peer
-                    ? contribution(e, person) || 'No contribution note'
+                    ? contribution(e, person) || 'Open entry → Edit to add a contribution note'
                     : e.evidence.length + ' sources'}
                 </small>
               </span>
@@ -298,7 +311,9 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
   const [imageError, setImageError] = useState(false)
   const issues = check?.issues ?? []
   const [invalid, setInvalid] = useState('')
-  const [dirty, setDirty] = useState(!draft.revision)
+  const [saved, setSaved] = useState(draft)
+  const dirty = !saved.revision || JSON.stringify(report) !== JSON.stringify(saved.report)
+  useUnsavedChanges(dirty)
   const [selected, setSelected] = useState(0)
   const entries = new Map(state.entries.map((r) => [r.value.id, r]))
   // The source panel comes from /state, which can lag behind /reports/check.
@@ -387,7 +402,6 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
   }
   function change(next: Report) {
     setReport(next)
-    setDirty(true)
     setCheck(undefined)
   }
   return (
@@ -408,16 +422,19 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
         </h1>
         <button
           className="outline push"
-          disabled={busy || !check}
+          disabled={busy || !check || !dirty}
           onClick={() =>
             run(async () => {
-              await api(state.workspace, 'reports/save', { report, revision: draft.revision })
-              close()
+              const result = await api<Versioned<Report>>(state.workspace, 'reports/save', {
+                report,
+                revision: saved.revision,
+              })
+              setSaved({ report, revision: result.revision })
             }, 'Draft saved')
           }
         >
           <Save />
-          Save draft
+          {dirty ? 'Save draft' : 'Saved'}
         </button>
         <button
           className="primary"
@@ -428,7 +445,7 @@ function Compose({ draft, close }: { draft: Draft; close: () => void }) {
           Preview export
         </button>
       </div>
-      <div className="compose">
+      <div className="compose" data-dirty={dirty}>
         <div className="fields">
           <label>
             Markdown draft

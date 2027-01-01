@@ -13,7 +13,7 @@ use walkdir::WalkDir;
 
 fn workspace() -> (TempDir, LocalStore) {
     let tmp = tempdir().unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/work");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/work");
     for node in WalkDir::new(&root) {
         let node = node.unwrap();
         let relative = node.path().strip_prefix(&root).unwrap();
@@ -41,7 +41,7 @@ fn defaults_match_expected_output_and_ignore_private_feedback() {
     let mut report = draft(&store);
     assert_eq!(report.citations.len(), 6); // four PRs, one feedback item, one personal account
     report.citations.reverse();
-    let expected = include_str!("../../../fixtures/review.md").replace("\r\n", "\n");
+    let expected = include_str!("../fixtures/review.md").replace("\r\n", "\n");
     assert_eq!(store.preview_markdown(&report).unwrap(), expected);
     assert_eq!(reviews::render(&store, &report, true).unwrap(), expected);
     let mut input = request();

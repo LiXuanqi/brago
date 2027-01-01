@@ -11,8 +11,7 @@ use uuid::Uuid;
 fn setup() -> (tempfile::TempDir, LocalStore, Value) {
     let dir = tempfile::tempdir().unwrap();
     let store = LocalStore::init(dir.path(), "work").unwrap();
-    let fixture: Value =
-        serde_json::from_str(include_str!("../../../fixtures/backfill.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("../fixtures/backfill.json")).unwrap();
     (dir, store, fixture)
 }
 

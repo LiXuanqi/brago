@@ -175,7 +175,10 @@ function Setup({ create }: { create: (s: Scope) => void }) {
       <div className="bf-land">
         <div>
           <h2>Rediscover past work</h2>
-          <p>Choose a period. Codex finds contributions, and you choose what to keep.</p>
+          <p>
+            Set up a search, then run it in Codex with your connected sources. You review the
+            results before anything enters your journal.
+          </p>
         </div>
         <div>
           <Landscape pending={false} />
@@ -272,7 +275,7 @@ function Setup({ create }: { create: (s: Scope) => void }) {
             Only authorized connectors are used. Private messages are excluded by default.
           </span>
           <button className="primary push" disabled={busy || !selected.length}>
-            Continue to Codex <ArrowRight />
+            Create Codex prompt <ArrowRight />
           </button>
         </div>
       </form>

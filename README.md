@@ -10,7 +10,14 @@ Write down what changed, attach a pull request or feedback, and credit the peopl
 
 ## Try it in two minutes
 
-Download the ZIP for your computer from [Releases](https://github.com/LiXuanqi/brago/releases/latest). [Choose your build](docs/getting-started.md#1-download-brago) if you're unsure. Extract it and open a terminal in the folder containing the executable.
+With Cargo, install [Brago from crates.io](https://crates.io/crates/brago) and start the sample journal. The installation includes the web UI.
+
+```sh
+cargo install brago
+brago demo
+```
+
+Alternatively, download the ZIP for your computer from [Releases](https://github.com/LiXuanqi/brago/releases/latest). [Choose your build](docs/getting-started.md#1-download-brago) if you're unsure. Extract it and open a terminal in the folder containing the executable.
 
 **macOS or Linux**
 
@@ -44,4 +51,4 @@ A checkout fix can support two different reviews. Your self-review describes the
 
 **Keep your workspace private.** Entries, collaborator notes, evidence and backups are plaintext. Keep the local server on your machine. Review exported text before sharing it.
 
-[Storage and backups](docs/reference.md#storage-and-privacy) · [Build from source](docs/reference.md#build-from-source) · [Onboarding backlog](TODO.md)
+[Storage and backups](docs/reference.md#storage-and-privacy) · [Build from source](docs/reference.md#build-from-source) · [Release guide](docs/releasing.md) · [Onboarding backlog](TODO.md)

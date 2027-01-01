@@ -1,4 +1,7 @@
 //! Offline sample data shared by the disposable demo and the fixture example.
+/// Example scan used by adapter tests.
+pub const BACKFILL_FIXTURE: &str = include_str!("../fixtures/backfill.json");
+
 use crate::{
     backfill::invoke,
     entry::{Actor, Entry},
@@ -15,16 +18,16 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const PEOPLE: [&str; 3] = [
-    include_str!("../../../fixtures/peer-review/people/25072679-ff04-5e27-b131-857fa3603528.md"),
-    include_str!("../../../fixtures/peer-review/people/93f98217-6ded-5d29-a8f1-cc853623c66d.md"),
-    include_str!("../../../fixtures/peer-review/people/db79de33-b562-58de-a7ce-5ce47c81c1b8.md"),
+    include_str!("../fixtures/peer-review/people/25072679-ff04-5e27-b131-857fa3603528.md"),
+    include_str!("../fixtures/peer-review/people/93f98217-6ded-5d29-a8f1-cc853623c66d.md"),
+    include_str!("../fixtures/peer-review/people/db79de33-b562-58de-a7ce-5ce47c81c1b8.md"),
 ];
 const ENTRIES: [&str; 5] = [
-    include_str!("../../../fixtures/peer-review/entries/2026/2026-12-12.md"),
-    include_str!("../../../fixtures/peer-review/entries/2026/2026-12-24.md"),
-    include_str!("../../../fixtures/peer-review/entries/2026/2026-12-26.md"),
-    include_str!("../../../fixtures/peer-review/entries/2026/2026-12-27.md"),
-    include_str!("../../../fixtures/peer-review/entries/2026/2026-12-28.md"),
+    include_str!("../fixtures/peer-review/entries/2026/2026-12-12.md"),
+    include_str!("../fixtures/peer-review/entries/2026/2026-12-24.md"),
+    include_str!("../fixtures/peer-review/entries/2026/2026-12-26.md"),
+    include_str!("../fixtures/peer-review/entries/2026/2026-12-27.md"),
+    include_str!("../fixtures/peer-review/entries/2026/2026-12-28.md"),
 ];
 
 pub fn seed(store: &LocalStore, today: NaiveDate) -> Result<(), Error> {
@@ -75,9 +78,8 @@ pub fn stage(store: &LocalStore, shift: TimeDelta) -> Result<Uuid, Error> {
     if store.config.name != "demo" {
         return Err(InvalidInput);
     }
-    let mut fixture: Value =
-        serde_json::from_str(include_str!("../../../fixtures/backfill-people.json"))
-            .map_err(|_| InvalidInput)?;
+    let mut fixture: Value = serde_json::from_str(include_str!("../fixtures/backfill-people.json"))
+        .map_err(|_| InvalidInput)?;
     let agent = Service::new(
         store.clone(),
         Actor::Agent {

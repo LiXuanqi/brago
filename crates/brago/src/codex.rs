@@ -73,7 +73,7 @@ pub fn choose(mode: Option<String>, machine: bool) -> Result<String, Error> {
 }
 
 macro_rules! assets {
-    ($($path:literal),*) => { [$(($path,include_str!(concat!("../../../skills/brago/",$path)))),*] };
+    ($($path:literal),*) => { [$(($path,include_str!(concat!("../skills/brago/",$path)))),*] };
 }
 
 fn read(path: &Path) -> Result<Option<String>, Error> {

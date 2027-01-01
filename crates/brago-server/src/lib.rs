@@ -1,4 +1,7 @@
 //! Loopback-only owner UI. No arbitrary workspace path is accepted over HTTP.
+//!
+//! This internal Brago API is unstable and may change in any release.
+//! Install the CLI with `cargo install brago`.
 use axum::{
     Json, Router,
     body::Body,
@@ -225,7 +228,7 @@ async fn attachment(State(app): State<App>, Query(q): Query<Params>) -> Response
 #[cfg(feature = "ui")]
 async fn assets(req: Request) -> Response {
     #[derive(rust_embed::RustEmbed)]
-    #[folder = "../../web/dist/"]
+    #[folder = "dist/"]
     struct Assets;
     let path = req.uri().path().trim_start_matches('/');
     let path = if path.is_empty()
@@ -352,8 +355,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("brago-{}", Uuid::now_v7()));
         let work = LocalStore::init(&root.join("work"), "work").unwrap();
         let other = LocalStore::init(&root.join("other"), "other").unwrap();
-        let fixture: Value =
-            serde_json::from_str(include_str!("../../../fixtures/backfill.json")).unwrap();
+        let fixture: Value = serde_json::from_str(brago_core::demo::BACKFILL_FIXTURE).unwrap();
         let post = |route: &str, body: Value| mutate(work.clone(), route, body, Params::new());
         let session = post("backfill/create_backfill", fixture["scope"].clone()).unwrap();
         let id = &session["id"];

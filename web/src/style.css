@@ -1360,3 +1360,24 @@ header .menu svg.lucide {
   font-size: 13px;
   color: var(--muted);
 }
+
+.welcome-actions {
+  justify-content: center;
+}
+.person-results {
+  display: none;
+  padding-top: 6px;
+  gap: 4px;
+}
+.person-search:focus-within .person-results {
+  display: grid;
+}
+.person-results button {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.person-results small {
+  padding: 4px 8px;
+  color: var(--muted);
+}

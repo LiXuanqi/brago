@@ -2,7 +2,9 @@
 name = "brago-core"
 edition.workspace = true
 version.workspace = true
-publish.workspace = true
+description = "Internal Brago library with an unstable API. Markdown storage, evidence, and report generation for the Brago career journal"
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

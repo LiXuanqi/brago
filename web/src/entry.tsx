@@ -30,7 +30,7 @@ import {
   type Entry,
 } from './model'
 import { Collaborators } from './People'
-import { Modal, Dot } from './ui'
+import { Modal, Dot, useFormGuard } from './ui'
 
 type Closeable = { close: () => void }
 export function EntryForm({
@@ -46,6 +46,12 @@ export function EntryForm({
   const [sources, setSources] = useState<string[]>(e?.sources || [])
   const [body, setBody] = useState(e?.content ?? seed)
   const [star, setStar] = useState(false)
+  const changed =
+    star ||
+    body !== (e?.content ?? seed) ||
+    JSON.stringify(links) !== JSON.stringify(e?.collaborators || []) ||
+    JSON.stringify(sources) !== JSON.stringify(e?.sources || [])
+  const guard = useFormGuard(changed, close, 'Discard unsaved entry changes?')
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -78,8 +84,8 @@ export function EntryForm({
   }
   const entries = state.entries.map((r) => r.value)
   return (
-    <Modal close={close} title={e ? 'Edit entry' : 'New entry'} wide>
-      <form onSubmit={submit} className="fields">
+    <Modal close={guard.requestClose} title={e ? 'Edit entry' : 'New entry'} wide>
+      <form onSubmit={submit} className="fields" onChange={guard.onChange}>
         <input
           name="title"
           placeholder="Title (optional)"
@@ -87,7 +93,7 @@ export function EntryForm({
           defaultValue={e?.title || ''}
         />
         <textarea
-          autoFocus
+          data-autofocus
           required
           placeholder="What did you accomplish?"
           aria-label="Entry details"

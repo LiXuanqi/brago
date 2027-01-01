@@ -14,7 +14,7 @@ fn authorizing_an_excerpt_never_includes_the_image() {
     let path = store
         .import_file(
             "chart.png",
-            include_bytes!("../../../fixtures/work/attachments/chart.png"),
+            include_bytes!("../fixtures/work/attachments/chart.png"),
         )
         .unwrap();
     let journal = Service::owner(store.clone());

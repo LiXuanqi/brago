@@ -6,7 +6,9 @@ Start with a sample journal, then make a real entry and turn it into a review. Y
 
 ## 1. Download Brago
 
-Open the [latest GitHub Release](https://github.com/LiXuanqi/brago/releases/latest). Sign in with a GitHub account that has repository access if prompted. Under **Assets**, choose one ZIP.
+If you have Cargo, run `cargo install brago`, then `brago demo`. Skip the ZIP instructions and use `brago` wherever this guide shows `./brago` or `.\brago.exe`.
+
+To install a prebuilt executable, open the [latest GitHub Release](https://github.com/LiXuanqi/brago/releases/latest). Sign in with a GitHub account that has repository access if prompted. Under **Assets**, choose one ZIP.
 
 | Computer | File |
 | --- | --- |
@@ -85,7 +87,7 @@ You can find the underlying file in `Brago/entries/YYYY/`. Saving an edit in the
 
 In **People → Add person**, enter a name. **Add identity** lets you link multiple emails, GitHub accounts or Slack accounts. Use the workspace ID with a Slack member ID. If you only know a name, save the person and add identities later.
 
-Return to your entry and choose **Edit**. Under **Collaborators**, select the teammate from **Link a person…**. Add a specific observation such as *Maya caught the duplicate-charge path during design review and suggested a replay test.* Choose **Save changes**.
+Return to your entry and choose **Edit**. Under **Collaborators**, search by name, email or handle and choose the teammate. Add a specific observation such as *Maya caught the duplicate-charge path during design review and suggested a replay test.* Choose **Save changes**.
 
 The activity now appears on the teammate's page. A blank note records participation but contributes no text to a peer review.
 
@@ -97,13 +99,13 @@ The activity now appears on the teammate's page. A blank note records participat
 | Promotion draft | **Reports → New report → Promotion packet** | Confirmed work organized by contribution |
 | Peer feedback | **People → teammate → Create peer review** | That person's contribution notes on confirmed entries |
 
-Set dates that include your entry. Check the individual activities you want or choose **Select confirmed**. Select **Create draft**.
+Set dates that include your entry. Check the individual activities you want or choose **Select all eligible**. Select **Create draft**.
 
 ![Sample review with editable Markdown on the left and the selected contribution on the right](images/peer-review.jpg)
 
 The offline template assembles recorded text. Edit it in your own voice. Leave each numbered marker next to the statement it supports. Select its number in **Sources** to compare the wording with the record. If a statement or source changed, check each flagged item before choosing **I checked all sources**.
 
-Choose **Save draft** to keep working later. Choose **Preview export** and read the final wording before **Download Markdown**. Evidence is excluded by default. Review the prose itself for private details, even when evidence is hidden.
+Choose **Save draft** to keep working later. The editor stays open and shows **Saved**. Choose **Preview export** and read the final wording before **Download Markdown**. Evidence is excluded by default. Review the prose itself for private details, even when evidence is hidden.
 
 ## Optional automation
 
@@ -115,7 +117,7 @@ If your review is soon, start with one project and one month. You'll need Codex 
 
 1. In a second terminal, run `brago -w work setup codex --mode backfill`. Restart Codex.
 2. In Brago, choose **Backfill**. Set the dates, timezone, projects and providers. Specify your account aliases, allowed repositories and channels, and anything to exclude.
-3. Copy the session prompt into Codex. Check coverage before importing. Missing permissions can leave gaps.
+3. Choose **Create Codex prompt**. Copy the session prompt into Codex. Check coverage before importing. Missing permissions can leave gaps.
 4. Resolve accounts and approve contribution notes. Review the proposed entries, choose **Review import**, then **Import selected** when ready. Saved People profiles persist independently of an import.
 5. Open **Inbox**. Confirm the new entries and review evidence separately. Only confirmed work is eligible for reports.
 6. Restore daily mode with `brago -w work setup codex --mode manual` and restart Codex, or choose a daily mode below.

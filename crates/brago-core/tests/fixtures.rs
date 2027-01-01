@@ -7,7 +7,7 @@ use serde_yaml_ng::Value;
 use std::path::Path;
 
 fn read<T: DeserializeOwned>(path: &str) -> T {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let file = std::fs::read_to_string(root.join(path))
         .unwrap()
         .replace("\r\n", "\n");
@@ -56,7 +56,7 @@ fn two_workspaces_one_slug_and_one_feature_across_four_prs() {
 fn expected_review_uses_only_the_two_confirmed_statements() {
     let retry: Entry = read("work/entries/2026/retry.md");
     let mentoring: Entry = read("work/entries/2026/mentoring.md");
-    let expected = include_str!("../../../fixtures/review.md").replace("\r\n", "\n");
+    let expected = include_str!("../fixtures/review.md").replace("\r\n", "\n");
     assert_eq!(
         expected,
         format!(

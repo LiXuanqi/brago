@@ -7,6 +7,7 @@ import type { Command } from './Backfill'
 import {
   canReview,
   approvals,
+  pendingApprovalsForAccount,
   label,
   type Session,
   type Candidate,
@@ -40,7 +41,9 @@ export function IdentityReview({ s, command, inspect }: Browse) {
           aria-pressed={filter}
           onClick={() => setFilter(!filter)}
         >
-          {filter ? 'Show all' : 'Needs review'} ({unresolved.length})
+          {filter
+            ? 'Show all (' + accounts.length + ')'
+            : 'Needs review (' + unresolved.length + ')'}
         </button>
       </div>
       <p className="muted">
@@ -49,8 +52,9 @@ export function IdentityReview({ s, command, inspect }: Browse) {
         {accounts.filter(([, a]) => a.ignored).length} ignored
       </p>
       <small>
-        Resolve an account once for this scan. Open an activity to approve individual contributions.
-        You can import without them.
+        <strong>Link account</strong> saves the identity to a profile.{' '}
+        <strong>Use for this scan</strong> applies only here. Open an activity to approve individual
+        notes before import.
       </small>
       {(filter ? unresolved : accounts)
         .sort(
@@ -73,18 +77,27 @@ function AccountRow({
   inspect,
 }: Browse & { a: AccountMatch; accountKey: string }) {
   const { state, busy } = useJournal()
-  const [choice, setChoice] = useState('')
+  const [choice, setChoice] = useState<string>()
   const [edit, setEdit] = useState<{ id: string }>()
   const [expanded, setExpanded] = useState(false)
   const people = state.people
   const find = (id?: string) => people.find((p) => p.value.id === id)
   const person = find(a.matched)?.value
-  const selected = choice || (a.suggestions.length === 1 ? a.suggestions[0] : '')
+  const selected = choice ?? (a.suggestions.length === 1 ? a.suggestions[0] : '')
   const candidates = s.candidates.filter(
     (c) => c.action !== 'skip' && c.account_keys?.includes(accountKey),
   )
-  const decide = (args: object) =>
+  const decide = (args: object) => {
+    const count = pendingApprovalsForAccount(s, accountKey)
+    if (
+      count &&
+      !confirm(
+        `This change will remove ${count} approved contribution ${count === 1 ? 'note' : 'notes'} for this account from the pending import. Continue?`,
+      )
+    )
+      return
     command('review_participant', { revision: s.revision, account: accountKey, ...args })
+  }
   return (
     <div className="bf-account">
       <div className="actions">

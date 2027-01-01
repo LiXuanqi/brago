@@ -1,0 +1,59 @@
+name: Publish Brago
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/check.yml
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal
+      - run: python3 scripts/version.py --tag "$GITHUB_REF_NAME"
+      - run: npm ci --prefix web
+      - run: npm run build --prefix web
+      # Cargo treats the ignored dist directory as dirty because the server packages it.
+      - name: Check the release tree before allowing generated assets
+        run: |
+          test -s crates/brago-server/dist/index.html
+          git diff --exit-code HEAD
+          test -z "$(git ls-files --others --exclude-standard)"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - run: cargo +stable publish --workspace --locked --registry crates-io --allow-dirty
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - name: Install the tagged version from crates.io
+        run: |
+          cargo +stable install brago --version "=${GITHUB_REF_NAME#v}" --root "$RUNNER_TEMP/install"
+          timeout 60 python3 tests/smoke.py "$RUNNER_TEMP/install/bin/brago"

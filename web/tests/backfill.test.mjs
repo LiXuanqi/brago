@@ -1,9 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { approvedNotes, canImport, extraEvidence, visibleCandidates } from '../src/backfillModel.ts'
+import {
+  pendingApprovalsForAccount,
+  approvedNotes,
+  canImport,
+  extraEvidence,
+  visibleCandidates,
+} from '../src/backfillModel.ts'
 
-const fixture = JSON.parse(readFileSync(new URL('../../fixtures/backfill.json', import.meta.url)))
+const fixture = JSON.parse(readFileSync(new URL('../../crates/brago-core/fixtures/backfill.json', import.meta.url)))
 const sources = fixture.sources.map((s, i) => ({ ...s, id: String(i) }))
 const payment = {
   ...fixture.candidate,
@@ -74,4 +80,15 @@ test('enriching an existing source needs an approved contribution', () => {
     canImport({ ...scan, approved: { [activity.key]: [{ index: 0, person: 'maya' }] } }, activity),
     true,
   )
+})
+
+test('account change warning counts only affected pending approvals', () => {
+  const activity = { ...payment, key: 'open', account_keys: ['github', 'slack'] }
+  const scan = {
+    candidates: [activity, { ...activity, key: 'done' }],
+    approved: { open: [{ index: 0 }, { index: 1 }], done: [{ index: 0 }] },
+    results: [{ key: 'done', status: 'imported' }],
+  }
+  assert.equal(pendingApprovalsForAccount(scan, 'github'), 1)
+  assert.equal(pendingApprovalsForAccount(scan, 'unknown'), 0)
 })

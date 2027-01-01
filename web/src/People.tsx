@@ -8,13 +8,14 @@ import {
   heading,
   displayDate,
   contribution,
+  reportEligible,
   split,
   type Person,
   type Identity,
   type Versioned,
   type Collaborator,
 } from './model'
-import { Modal, Empty, Mark } from './ui'
+import { Modal, Empty, Mark, useFormGuard } from './ui'
 import { Pixel } from './Pixel'
 
 type Profile = Versioned<Person>
@@ -43,16 +44,20 @@ export function PersonForm({
 }) {
   const { state, busy, run } = useJournal()
   const p = row?.value
-  const [accounts, setAccounts] = useState<Identity[]>([
-    ...(p?.identities || []),
-    ...(initial?.accounts || []),
-  ])
+  const original = [...(p?.identities || []), ...(initial?.accounts || [])]
+  const [accounts, setAccounts] = useState<Identity[]>(original)
+  const guard = useFormGuard(
+    JSON.stringify(accounts) !== JSON.stringify(original),
+    close,
+    'Discard unsaved profile changes?',
+  )
   function change(index: number, fields: Partial<Identity>) {
     setAccounts(accounts.map((a, i) => (i === index ? { ...a, ...fields } : a)))
   }
   return (
-    <Modal title={p ? 'Edit person' : 'Add person'} close={close} wide>
+    <Modal title={p ? 'Edit person' : 'Add person'} close={guard.requestClose} wide>
       <form
+        onChange={guard.onChange}
         className="fields"
         onSubmit={(event) => {
           event.preventDefault()
@@ -90,7 +95,7 @@ export function PersonForm({
         <div className="pair">
           <label>
             Name
-            <input required autoFocus name="name" defaultValue={p?.name || initial?.name} />
+            <input required data-autofocus name="name" defaultValue={p?.name || initial?.name} />
           </label>
           <label>
             Aliases
@@ -191,6 +196,9 @@ export function Collaborators({
   const { state } = useJournal()
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
+  const matches = state.people.filter(
+    ({ value: p }) => matchesPerson(p, query) && !links.some((link) => link.person === p.id),
+  )
   const add = (person: string) => {
     setLinks([...links, { person, contribution: '' }])
     setQuery('')
@@ -230,28 +238,42 @@ export function Collaborators({
           />
         </div>
       ))}
-      <div className="pair">
-        <input
-          aria-label="Find collaborator"
-          placeholder="Name, email or handle"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <select aria-label="Link collaborator" value="" onChange={(e) => add(e.target.value)}>
-          <option value="" disabled>
-            Link a person…
-          </option>
-          {state.people
-            .filter(
-              ({ value: p }) => matchesPerson(p, query) && !links.some((x) => x.person === p.id),
-            )
-            .map(({ value: p }) => (
-              <option key={p.id} value={p.id}>
+      {state.people.length > links.length ? (
+        <div className="person-search">
+          <input
+            type="search"
+            aria-label="Find collaborator"
+            placeholder="Find a teammate by name, email or handle"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              if (matches.length === 1 && query.trim()) add(matches[0].value.id)
+            }}
+          />
+          <div className="person-results" onMouseDown={(event) => event.preventDefault()}>
+            {matches.slice(0, 5).map(({ value: p }) => (
+              <button key={p.id} type="button" onClick={() => add(p.id)}>
+                <Plus />
                 {personLabel(p)}
-              </option>
+              </button>
             ))}
-        </select>
-      </div>
+            {!matches.length && (
+              <small role="status">
+                No other teammates match. Try another name or choose New person.
+              </small>
+            )}
+            {matches.length > 5 && (
+              <small>Showing 5 of {matches.length}. Type more to narrow the list.</small>
+            )}
+          </div>
+        </div>
+      ) : (
+        !state.people.length && (
+          <small>Choose New person to record a teammate’s contribution for a peer review.</small>
+        )
+      )}
       {adding &&
         createPortal(<PersonForm close={() => setAdding(false)} saved={add} />, document.body)}
     </section>
@@ -271,6 +293,7 @@ export function People({ review }: { review: (id: string) => void }) {
       ({ value: e }) => e.status !== 'dismissed' && e.collaborators?.some((c) => c.person === id),
     )
   const rows = activities(id)
+  const ready = rows.filter(({ value }) => reportEligible(value, id)).length
   return (
     <div className="canvas people">
       {p ? (
@@ -301,7 +324,8 @@ export function People({ review }: { review: (id: string) => void }) {
           </div>
           <div className="actions picks">
             <h2>Activities · {rows.length}</h2>
-            <button className="primary push" onClick={() => review(id)}>
+            {rows.length > 0 && <span className="muted">{ready} ready for peer review</span>}
+            <button disabled={!rows.length} className="primary push" onClick={() => review(id)}>
               Create peer review
               <ArrowRight />
             </button>

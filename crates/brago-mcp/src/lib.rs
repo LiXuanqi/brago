@@ -1,4 +1,7 @@
 //! One MCP process, one workspace and one immutable grant. No shell access.
+//!
+//! This internal Brago API is unstable and may change in any release.
+//! Install the CLI with `cargo install brago`.
 mod tools;
 
 use std::sync::Arc;

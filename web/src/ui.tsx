@@ -1,6 +1,6 @@
 import { Pixel } from './Pixel'
 import { X, Check, Bot } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Entry } from './model'
 
 export function Brand() {
@@ -11,6 +11,39 @@ export function Brand() {
     </span>
   )
 }
+export function useUnsavedChanges(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+}
+
+// Named fields are uncontrolled. The caller tracks changes to React-managed values.
+export function useFormGuard(changed: boolean, close: () => void, message: string) {
+  const [fieldsChanged, setFieldsChanged] = useState(false)
+  const dirty = changed || fieldsChanged
+  useUnsavedChanges(dirty)
+  function onChange(event: FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget
+    const target = event.target
+    if (!(target instanceof HTMLInputElement) || target.form !== form || !target.name) return
+    setFieldsChanged(
+      Array.from(form.querySelectorAll<HTMLInputElement>('input[name]')).some(
+        (input) => input.value !== input.defaultValue,
+      ),
+    )
+  }
+  function requestClose() {
+    if (!dirty || confirm(message)) close()
+  }
+  return { onChange, requestClose }
+}
+
 export function Modal({
   title,
   children,
@@ -26,6 +59,7 @@ export function Modal({
   useEffect(() => {
     const el = ref.current!
     el.showModal()
+    el.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     return () => el.close()
   }, [])
   return (
